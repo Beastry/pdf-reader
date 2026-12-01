@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var library: LibraryStore
+    var readAloud: ReadAloudController
     @State private var pendingRemoval: LibraryEntry.ID?
 
     var body: some View {
@@ -94,6 +95,9 @@ struct ContentView: View {
                 pendingRemoval = id
             }
         }
+        .onChange(of: activeDocumentIdentity, initial: true) { _, _ in
+            readAloud.use(document: library.activePDF, title: library.activeTitle)
+        }
     }
 
     private var libraryList: some View {
@@ -142,6 +146,7 @@ struct ContentView: View {
         Group {
             if let pdf = library.activePDF {
                 VStack(spacing: 0) {
+                    readAloudBar
                     if pdf.pageCount > 0 {
                         pageBar(pageCount: pdf.pageCount)
                         PDFKitView(document: pdf, pageIndex: $library.pageIndex)
@@ -170,6 +175,90 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var readAloudBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Label("Read Aloud", systemImage: "speaker.wave.2")
+                    .font(.callout.weight(.semibold))
+                    .labelStyle(.titleAndIcon)
+                Button {
+                    readAloud.start()
+                } label: {
+                    Label("Start", systemImage: "play.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!readAloud.canStart)
+                .help(startHelp)
+                Button {
+                    readAloud.pause()
+                } label: {
+                    Label("Pause", systemImage: "pause.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!readAloud.canPause)
+                .help("Pause read-aloud")
+                Button {
+                    readAloud.stop()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!readAloud.canStop)
+                .help("Stop read-aloud. Speech does not continue.")
+                Spacer(minLength: 8)
+                if let statusText = readAloud.statusText {
+                    Text(statusText)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            if readAloud.state == .noExtractableText {
+                Label {
+                    Text(ReadAloudController.noTextMessage)
+                        .font(.callout.weight(.semibold))
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                .labelStyle(.titleAndIcon)
+                Text(ReadAloudController.noTextDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if readAloud.state == .noExtractableText {
+                Color.orange.opacity(0.16)
+            } else {
+                Rectangle().fill(.bar)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var startHelp: String {
+        switch readAloud.state {
+        case .paused:
+            return "Resume read-aloud from where it paused"
+        case .noExtractableText:
+            return ReadAloudController.noTextMessage
+        default:
+            return "Start read-aloud with the Mac system voice"
+        }
+    }
+
+    private var activeDocumentIdentity: ObjectIdentifier? {
+        library.activePDF.map { ObjectIdentifier($0) }
+    }
+
     private func pageBar(pageCount: Int) -> some View {
         Text("Page \(library.pageIndex + 1) of \(pageCount)")
             .font(.callout)
@@ -189,5 +278,5 @@ struct ContentView: View {
 }
 
 #Preview {
-    ContentView(library: LibraryStore())
+    ContentView(library: LibraryStore(), readAloud: ReadAloudController())
 }
