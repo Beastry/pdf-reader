@@ -6,7 +6,7 @@ Repository: [Beastry/pdf-reader](https://github.com/Beastry/pdf-reader)
 
 Idea source: [Beastry/ideas#2](https://github.com/Beastry/ideas/issues/2)
 
-This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. It does not annotate, bookmark inside the PDF, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
+This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. It does not annotate, bookmark inside the PDF, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
 
 The provisional bundle identifier is `app.beastry.pdfreader`. A license has not been chosen. In-app labels are English for now.
 
@@ -41,6 +41,20 @@ Choosing a PDF creates a read-only security-scoped bookmark. The library metadat
 
 The PDF itself is not copied into the app. After a restart, choosing a library row resolves that bookmark and calls `startAccessingSecurityScopedResource()` so the original file can be read again. If the file was moved, the bookmark can still resolve. If it cannot, the app reports the error and the row can be removed. If macOS marks a bookmark stale, the app renews it on the next successful open.
 
+## Read a PDF aloud
+
+With a PDF already open in the reader, a **Read Aloud** bar sits above the page. The same actions are in the **Read Aloud** menu (⇧⌘R start, ⇧⌘P pause, ⇧⌘. stop).
+
+1. **Start** speaks the open document with the Mac’s built-in system voice (`AVSpeechSynthesizer`). Speech is synthesized on this Mac. The app does not upload the PDF and does not sign in to a cloud text-to-speech service.
+2. **Pause** pauses speech. **Start** again resumes from that pause.
+3. **Stop** stops speech. It does not continue.
+
+Read-aloud uses the text layer PDFKit can already read (`PDFPage.string`, the page attributed string, and the selectable text in the page crop box). It speaks that text from the first page through the last. It does not run OCR.
+
+If the PDF has no extractable text, such as a scan or an image-only file, the bar shows **Text could not be extracted from this PDF.** Nothing is spoken.
+
+No entitlement was added for speech. App Sandbox stays on, including the existing read-only file access. There is no network entitlement.
+
 ## 说明
 
 **暂定名：PDF Reader。** 这只是临时名称。正式产品名和吉祥物都还没有确定，请不要把当前名称或窗口里的文字当成最终品牌。
@@ -49,7 +63,7 @@ The PDF itself is not copied into the app. After a restart, choosing a library r
 
 想法来源：[https://github.com/Beastry/ideas/issues/2](https://github.com/Beastry/ideas/issues/2)
 
-这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。没有 PDF 内标注或书签、合并、拆分或编辑，也没有云同步或其他平台版本。
+这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。没有 PDF 内标注或书签、合并、拆分或编辑，也没有云同步或其他平台版本。
 
 临时 Bundle ID：`app.beastry.pdfreader`。许可证尚未由维护者决定，本仓库没有添加许可证。窗口里的按钮目前是英文。
 
@@ -83,3 +97,17 @@ App Sandbox 保持开启。这两个权限让用户选中的文件在下次启�
 `~/Library/Containers/app.beastry.pdfreader/Data/Library/Application Support/app.beastry.pdfreader/library.json`
 
 PDF 本身不会被复制进应用。重启之后，点选资料库中的一行会解析该书签并调用 `startAccessingSecurityScopedResource()`，从而再次读取原来的文件。文件被移动时，书签仍可能解析成功。如果解析失败，应用会提示错误，该行可以移除。如果系统把书签标为过期，下次成功打开时会更新书签。
+
+### 朗读已打开的 PDF
+
+阅读区已经打开一份 PDF 时，页面上方有 **Read Aloud**（朗读）一栏。菜单 **Read Aloud** 里也有同样的三项（⇧⌘R 开始，⇧⌘P 暂停，⇧⌘. 停止）。
+
+1. **Start** 用 Mac 自带的系统语音朗读当前文档（`AVSpeechSynthesizer`）。语音在本机合成。应用不会上传 PDF，也不需要登录云端语音服务。
+2. **Pause** 暂停。再次按 **Start** 从暂停处继续。
+3. **Stop** 停止。停止后不会继续出声。
+
+朗读使用 PDFKit 已经能读到的文本层（`PDFPage.string`、页面的属性字符串，以及页面裁剪框里的可选中文本），从第一页读到最后一页。不会做 OCR。
+
+如果 PDF 没有可抽取文本（例如扫描件或纯图片），这一栏会显示 **Text could not be extracted from this PDF.**（无法提取文本）。此时不会出声。
+
+朗读没有新增权限。App Sandbox 保持开启，原有的只读文件访问不变。没有网络权限。
