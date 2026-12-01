@@ -2,10 +2,20 @@ import SwiftUI
 
 @main
 struct PDFReaderApp: App {
+    @State private var library = LibraryStore()
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(library: library)
         }
-        .defaultSize(width: 640, height: 420)
+        .defaultSize(width: 1000, height: 700)
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Open PDF…") {
+                    library.openPDFsFromPanel()
+                }
+                .keyboardShortcut("o", modifiers: .command)
+            }
+        }
     }
 }

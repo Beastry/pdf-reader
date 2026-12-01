@@ -10,12 +10,16 @@
 		B1A500010000000000000021 /* PDFReaderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A500010000000000000011 /* PDFReaderApp.swift */; };
 		B1A500010000000000000022 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A500010000000000000012 /* ContentView.swift */; };
 		B1A500010000000000000023 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1A500010000000000000013 /* Assets.xcassets */; };
+		B1A500010000000000000024 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A500010000000000000016 /* LibraryStore.swift */; };
+		B1A500010000000000000025 /* PDFKitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A500010000000000000017 /* PDFKitView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		B1A500010000000000000011 /* PDFReaderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFReaderApp.swift; sourceTree = "<group>"; };
 		B1A500010000000000000012 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		B1A500010000000000000013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B1A500010000000000000016 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
+		B1A500010000000000000017 /* PDFKitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFKitView.swift; sourceTree = "<group>"; };
 		B1A500010000000000000014 /* PDFReader.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PDFReader.entitlements; sourceTree = "<group>"; };
 		B1A500010000000000000015 /* PDFReader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PDFReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -52,6 +56,8 @@
 			children = (
 				B1A500010000000000000011 /* PDFReaderApp.swift */,
 				B1A500010000000000000012 /* ContentView.swift */,
+				B1A500010000000000000016 /* LibraryStore.swift */,
+				B1A500010000000000000017 /* PDFKitView.swift */,
 				B1A500010000000000000013 /* Assets.xcassets */,
 				B1A500010000000000000014 /* PDFReader.entitlements */,
 			);
@@ -129,6 +135,8 @@
 			files = (
 				B1A500010000000000000021 /* PDFReaderApp.swift in Sources */,
 				B1A500010000000000000022 /* ContentView.swift in Sources */,
+				B1A500010000000000000024 /* LibraryStore.swift in Sources */,
+				B1A500010000000000000025 /* PDFKitView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
