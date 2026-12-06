@@ -24,6 +24,23 @@ struct PDFReaderApp: App {
                 .keyboardShortcut("g", modifiers: [.command, .shift])
                 .disabled(library.pageCount < 1)
             }
+            CommandMenu("Find") {
+                Button("Find…") {
+                    library.requestFind()
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(library.pageCount < 1)
+                Button("Find Next") {
+                    library.requestFindNext()
+                }
+                .keyboardShortcut("g", modifiers: .command)
+                .disabled(library.pageCount < 1)
+                Button("Find Previous") {
+                    library.requestFindPrevious()
+                }
+                .keyboardShortcut("g", modifiers: [.command, .option])
+                .disabled(library.pageCount < 1)
+            }
             CommandMenu("Read Aloud") {
                 Button("Start") {
                     readAloud.start()

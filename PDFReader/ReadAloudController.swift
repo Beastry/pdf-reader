@@ -8,6 +8,21 @@ enum ReadAloudText {
     /// Short utterances so pause and stop apply promptly.
     static let maximumUtteranceLength = 400
 
+    /// True when at least one page has selectable text. This is not OCR.
+    /// Image placeholders alone do not count, matching read-aloud.
+    static func containsExtractableText(_ document: PDFDocument) -> Bool {
+        for index in 0..<document.pageCount {
+            let hasText: Bool = autoreleasepool {
+                guard let page = document.page(at: index) else { return false }
+                return !pageText(page).isEmpty
+            }
+            if hasText {
+                return true
+            }
+        }
+        return false
+    }
+
     /// Normalized text of each page, in order. An empty string means that page has no selectable text.
     static func pageTexts(from document: PDFDocument) -> [String] {
         var pages: [String] = []

@@ -1,3 +1,4 @@
+import PDFKit
 import SwiftUI
 
 struct ContentView: View {
@@ -16,6 +17,8 @@ struct ContentView: View {
     /// Draft that produced `goToPageMessage`. Editing away from it hides the message.
     @State private var goToPageRejectedDraft: String?
     @FocusState private var goToPageFieldFocused: Bool
+    @State private var findModel = PDFTextFindModel()
+    @State private var findFocusToken = 0
 
     var body: some View {
         readerShell
@@ -25,6 +28,7 @@ struct ContentView: View {
                     title: library.activeTitle,
                     pageIndex: library.pageIndex
                 )
+                findModel.resetForDocumentChange()
                 if identity == nil {
                     outlineMemory.clear()
                     isGoingToPage = false
@@ -48,6 +52,15 @@ struct ContentView: View {
             }
             .onChange(of: library.goToPagePrompt) { _, _ in
                 beginGoToPage()
+            }
+            .onChange(of: library.findPrompt) { _, _ in
+                beginFind()
+            }
+            .onChange(of: library.findNextPrompt) { _, _ in
+                beginFindNext()
+            }
+            .onChange(of: library.findPreviousPrompt) { _, _ in
+                beginFindPrevious()
             }
     }
 
@@ -101,6 +114,15 @@ struct ContentView: View {
                 Label("Open PDF…", systemImage: "folder")
             }
             .help("Open a PDF and add it to the library")
+        }
+        ToolbarItemGroup(placement: .automatic) {
+            Button {
+                library.requestFind()
+            } label: {
+                Label("Find…", systemImage: "magnifyingglass")
+            }
+            .disabled(library.pageCount < 1)
+            .help("Find text in this PDF")
         }
         ToolbarItemGroup(placement: .automatic) {
             Button {
@@ -213,9 +235,14 @@ struct ContentView: View {
                             Divider()
                             VStack(spacing: 0) {
                                 pageBar(pageCount: pdf.pageCount)
+                                if findModel.isPresented {
+                                    findBar
+                                }
                                 PDFKitView(
                                     document: pdf,
                                     pageIndex: library.pageIndex,
+                                    highlightedSelection: findHighlight(for: pdf),
+                                    highlightToken: findModel.highlightToken,
                                     onPageChange: { document, index in
                                         library.noteVisiblePage(index, in: document)
                                     }
@@ -485,6 +512,60 @@ struct ContentView: View {
         guard isAddingBookmark, let id = bookmarkDraftDocumentID else { return }
         isAddingBookmark = false
         library.addPageBookmark(title: bookmarkTitleDraft, onPage: bookmarkDraftPageIndex, in: id)
+    }
+
+    private var findBar: some View {
+        FindBar(
+            model: findModel,
+            focusToken: findFocusToken,
+            onSubmit: submitFind,
+            onNext: beginFindNext,
+            onPrevious: beginFindPrevious,
+            onClose: closeFind
+        )
+    }
+
+    private func findHighlight(for pdf: PDFDocument) -> PDFSelection? {
+        guard let selection = findModel.highlight,
+              selection.pages.first?.document === pdf else { return nil }
+        return selection
+    }
+
+    private func beginFind() {
+        guard library.pageCount > 0 else { return }
+        isAddingBookmark = false
+        isGoingToPage = false
+        let alreadyVisible = findModel.isPresented
+        findModel.present()
+        if alreadyVisible {
+            findFocusToken += 1
+        }
+    }
+
+    private func beginFindNext() {
+        guard library.pageCount > 0 else { return }
+        isAddingBookmark = false
+        isGoingToPage = false
+        findModel.next(in: library.activePDF, jump: showFoundPage)
+    }
+
+    private func beginFindPrevious() {
+        guard library.pageCount > 0 else { return }
+        isAddingBookmark = false
+        isGoingToPage = false
+        findModel.previous(in: library.activePDF, jump: showFoundPage)
+    }
+
+    private func submitFind() {
+        findModel.submit(in: library.activePDF, jump: showFoundPage)
+    }
+
+    private func closeFind() {
+        findModel.close()
+    }
+
+    private func showFoundPage(_ index: Int, in document: PDFDocument) {
+        library.showFoundTextPage(index, in: document)
     }
 
     private func pageBar(pageCount: Int) -> some View {

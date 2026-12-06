@@ -251,6 +251,11 @@ final class LibraryStore {
     /// Bumped when the Go menu asks the reader to show Go to Page.
     /// Not written to library.json.
     private(set) var goToPagePrompt = 0
+    /// Bumped when Find asks the reader to show the find bar, or to move among matches.
+    /// Not written to library.json. The query is not stored.
+    private(set) var findPrompt = 0
+    private(set) var findNextPrompt = 0
+    private(set) var findPreviousPrompt = 0
 
     /// When false, page changes are not written to library.json.
     /// Opening, closing, and a failed bookmark resolve leave saved pages untouched.
@@ -492,6 +497,47 @@ final class LibraryStore {
     func showReadAloudPage(_ index: Int, in document: PDFDocument) {
         guard document === activePDF else { return }
         setVisiblePage(index)
+    }
+
+    /// Asks the open reader to show Find. Ignored when no PDF is open.
+    /// Does not store a query and does not write `library.json`.
+    func requestFind() {
+        guard pageCount > 0 else { return }
+        findPrompt += 1
+    }
+
+    /// Asks the open reader to move to the next text match, or to search if there is none yet.
+    func requestFindNext() {
+        guard pageCount > 0 else { return }
+        findNextPrompt += 1
+    }
+
+    /// Asks the open reader to move to the previous text match, or to search if there is none yet.
+    func requestFindPrevious() {
+        guard pageCount > 0 else { return }
+        findPreviousPrompt += 1
+    }
+
+    /// Jumps to the page of a text-layer match in the open PDF.
+    /// Ignored when `document` is no longer the open PDF, or when `index` is outside
+    /// this file, so a bad match cannot clamp onto another page or another file.
+    /// Does not read or write `pageBookmarks`, does not store the query, and does not
+    /// modify the PDF. The page goes through `setVisiblePage`, the same path as
+    /// Previous Page, Next Page, a page bookmark, an outline jump, go-to-page, and
+    /// read-aloud page follow. When `index` is already the visible page, `setVisiblePage`
+    /// returns without rewriting `library.json`.
+    func showFoundTextPage(_ index: Int, in document: PDFDocument) {
+        guard document === activePDF else {
+            print("PDF Reader: find page ignored (document is not the open PDF)")
+            return
+        }
+        guard pageCount > 0, index >= 0, index < pageCount else {
+            print("PDF Reader: find page ignored (page out of range)")
+            return
+        }
+        let before = pageIndex
+        setVisiblePage(index)
+        print("PDF Reader: find page requested=\(index + 1) visible=\(pageIndex + 1) pageChanged=\(pageIndex != before)")
     }
 
     /// Records a page the reader is actually showing for `document`.
