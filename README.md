@@ -6,7 +6,7 @@ Repository: [Beastry/pdf-reader](https://github.com/Beastry/pdf-reader)
 
 Idea source: [Beastry/ideas#2](https://github.com/Beastry/ideas/issues/2)
 
-This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. Opening a document from the library again returns to the last page you were reading. That page is stored in the library on this Mac and is not written into the PDF. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. A library document can also have named page bookmarks. Those bookmarks are stored in the library on this Mac and are not written into the PDF. It does not annotate, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
+This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. Opening a document from the library again returns to the last page you were reading. That page is stored in the library on this Mac and is not written into the PDF. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. A library document can also have named page bookmarks. Those bookmarks are stored in the library on this Mac and are not written into the PDF. When the open PDF has an outline PDFKit can read, the app lists that outline and can jump to the page for an entry. The outline is read only: it is not edited, not written back, and not copied into the named page bookmarks. It does not annotate, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
 
 The provisional bundle identifier is `app.beastry.pdfreader`. A license has not been chosen. In-app labels are English for now.
 
@@ -41,7 +41,7 @@ Choosing a PDF creates a read-only security-scoped bookmark. The library metadat
 
 The PDF itself is not copied into the app, and its bytes are not modified. The last page and the named page bookmarks are stored only in `library.json`. After a restart, choosing a library row resolves that security-scoped bookmark and calls `startAccessingSecurityScopedResource()` so the original file can be read again. If the file was moved, the security-scoped bookmark can still resolve. If it cannot, the app reports the error and the row can be removed. Other library rows are left as they are. If macOS marks a security-scoped bookmark stale, the app renews it on the next successful open.
 
-Named page bookmarks are not security-scoped file bookmarks, and they are not the outline stored inside a PDF.
+Named page bookmarks are not security-scoped file bookmarks, and they are not the outline stored inside a PDF. That outline, when the PDF has one, is shown on its own and is only read.
 
 ## Page bookmarks
 
@@ -56,6 +56,20 @@ With a library PDF open, **Bookmarks** sits beside the page.
 Removing a document from the library removes its page bookmarks with that row. The PDF file is not deleted and is not modified.
 
 App Sandbox stays on. No network entitlement is used. Adding, jumping to, or deleting a page bookmark only updates `library.json`.
+
+## PDF outline
+
+With a library PDF open, **Outline** sits on the left side of the page. **Bookmarks** stays on the right. They are different lists.
+
+The outline is that PDF’s own table of contents, read with PDFKit (`PDFDocument.outlineRoot` and `PDFOutline`). It is not the named page bookmarks in the library, and those bookmarks are not changed when you open or use the outline.
+
+1. If the PDF has an outline, the entries are listed. When PDFKit provides nested items, they are shown under their parent. Parents start expanded.
+2. Choose an entry to jump to the page PDFKit gives for that entry. The jump uses the same page change as **Previous Page**, **Next Page**, and a page bookmark, so the last-read page updates.
+3. If an entry has no page PDFKit can resolve, that entry is shown and cannot be chosen. The app does not crash.
+4. If the PDF has no outline, the panel says **No Outline**. Reading, the library, the last-read page, and named page bookmarks are unchanged.
+5. The app does not edit the outline and does not write the PDF. Outline entries are not copied into named page bookmarks.
+
+App Sandbox stays on. No network entitlement is used. Showing the outline only reads the PDF that is already open.
 
 ## Read a PDF aloud
 
@@ -79,7 +93,7 @@ No entitlement was added for speech. App Sandbox stays on, including the existin
 
 想法来源：[https://github.com/Beastry/ideas/issues/2](https://github.com/Beastry/ideas/issues/2)
 
-这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。从资料库再次打开一份文档时，会回到上次阅读的那一页。这一页记在这台 Mac 的资料库里，不会写进 PDF 文件。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。资料库中的文档还可以有带名称的页码书签。这些书签记在这台 Mac 的资料库里，不会写进 PDF 文件。不会做标注、合并、拆分或编辑，也没有云同步或其他平台版本。
+这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。从资料库再次打开一份文档时，会回到上次阅读的那一页。这一页记在这台 Mac 的资料库里，不会写进 PDF 文件。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。资料库中的文档还可以有带名称的页码书签。这些书签记在这台 Mac 的资料库里，不会写进 PDF 文件。如果打开的 PDF 带有 PDFKit 能读到的大纲，应用会列出这份大纲，并可以跳到某一条对应的页面。大纲只读：不会编辑、不会写回文件，也不会复制成带名称的页码书签。不会做标注、合并、拆分或编辑，也没有云同步或其他平台版本。
 
 临时 Bundle ID：`app.beastry.pdfreader`。许可证尚未由维护者决定，本仓库没有添加许可证。窗口里的按钮目前是英文。
 
@@ -114,7 +128,7 @@ App Sandbox 保持开启。这两个权限让用户选中的文件在下次启�
 
 PDF 本身不会被复制进应用，文件字节也不会被修改。上次阅读的页码和带名称的页码书签只写在 `library.json` 里。重启之后，点选资料库中的一行会解析这份安全范围书签并调用 `startAccessingSecurityScopedResource()`，从而再次读取原来的文件。文件被移动时，安全范围书签仍可能解析成功。如果解析失败，应用会提示错误，该行可以移除，其他资料库记录保持不变。如果系统把安全范围书签标为过期，下次成功打开时会更新它。
 
-带名称的页码书签不是安全范围文件书签，也不是 PDF 文件内部的大纲。
+带名称的页码书签不是安全范围文件书签，也不是 PDF 文件内部的大纲。PDF 自带的大纲如果存在，会单独显示，并且只读。
 
 ### 页码书签
 
@@ -129,6 +143,20 @@ PDF 本身不会被复制进应用，文件字节也不会被修改。上次阅�
 从资料库移除一份文档时，这一行上的页码书签会一起去掉。PDF 文件不会被删除，也不会被修改。
 
 App Sandbox 保持开启。不使用网络权限。添加、跳转到或删除页码书签只更新 `library.json`。
+
+### PDF 大纲
+
+资料库中的 PDF 已经打开时，页面左侧是 **Outline**（大纲），右侧仍是 **Bookmarks**（书签）。这是两份不同的列表。
+
+大纲是这份 PDF 自己的目录，用 PDFKit 读取（`PDFDocument.outlineRoot` 和 `PDFOutline`）。它不是资料库里带名称的页码书签。打开或使用大纲时，那些页码书签不会被修改。
+
+1. 如果 PDF 带有大纲，会列出条目。PDFKit 如果提供了下级条目，会显示在父条目下面。父条目一开始是展开的。
+2. 点选一条，会跳到 PDFKit 为该条目给出的页面。跳转使用与 **Previous Page**、**Next Page** 和页码书签相同的翻页路径，所以上次阅读的页码会一起更新。
+3. 如果某条没有 PDFKit 能解析到的页面，这一条仍会显示，但不能点选跳转。应用不会因此崩溃。
+4. 如果 PDF 没有大纲，这一栏显示 **No Outline**（无大纲）。阅读、资料库、上次阅读页码和带名称的页码书签都不受影响。
+5. 应用不会编辑大纲，也不会写入 PDF。大纲条目不会复制成带名称的页码书签。
+
+App Sandbox 保持开启。不使用网络权限。显示大纲只读取已经打开的那份 PDF。
 
 ### 朗读已打开的 PDF
 

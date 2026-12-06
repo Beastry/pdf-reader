@@ -9,7 +9,7 @@ struct PDFReaderApp: App {
         WindowGroup {
             ContentView(library: library, readAloud: readAloud)
         }
-        .defaultSize(width: 1000, height: 700)
+        .defaultSize(width: 1240, height: 700)
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Open PDF…") {
