@@ -102,10 +102,17 @@ struct ContentView: View {
             }
         }
         .onChange(of: activeDocumentIdentity, initial: true) { _, identity in
-            readAloud.use(document: library.activePDF, title: library.activeTitle)
+            readAloud.use(
+                document: library.activePDF,
+                title: library.activeTitle,
+                pageIndex: library.pageIndex
+            )
             if identity == nil {
                 outlineMemory.clear()
             }
+        }
+        .onChange(of: library.pageIndex) { _, index in
+            readAloud.noteVisiblePage(index)
         }
         .onChange(of: library.selectedID) { _, _ in
             isAddingBookmark = false
@@ -253,14 +260,14 @@ struct ContentView: View {
             }
             if readAloud.state == .noExtractableText {
                 Label {
-                    Text(ReadAloudController.noTextMessage)
+                    Text(readAloud.noTextBannerMessage)
                         .font(.callout.weight(.semibold))
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
                 .labelStyle(.titleAndIcon)
-                Text(ReadAloudController.noTextDetail)
+                Text(readAloud.noTextBannerDetail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -284,9 +291,9 @@ struct ContentView: View {
         case .paused:
             return "Resume read-aloud from where it paused"
         case .noExtractableText:
-            return ReadAloudController.noTextMessage
+            return readAloud.noTextBannerMessage
         default:
-            return "Start read-aloud with the Mac system voice"
+            return "Start read-aloud from the current page with the Mac system voice"
         }
     }
 
