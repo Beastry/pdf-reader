@@ -58,7 +58,9 @@ struct ContentView: View {
             reader
         }
         .frame(minWidth: 1200, minHeight: 520)
-        .toolbar(content: readerToolbar)
+        .toolbar {
+            readerToolbar
+        }
         .alert("PDF Reader", isPresented: errorAlertPresented) {
             Button("OK", role: .cancel) {
                 library.clearError()
