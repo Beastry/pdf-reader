@@ -22,6 +22,31 @@ enum ReadAloudText {
         return pages
     }
 
+    /// One spoken piece and the page it was taken from.
+    /// `pageIndex` is zero-based. A chunk never mixes two pages.
+    struct Chunk: Equatable {
+        var text: String
+        var pageIndex: Int
+    }
+
+    /// Utterances from `startPageIndex` through the last page.
+    /// Empty pages are skipped, and pages before the start are not included.
+    /// Each chunk stays on one page so the page being spoken is the page to show.
+    static func chunks(from pages: [String], startingAt startPageIndex: Int) -> [Chunk] {
+        guard !pages.isEmpty else { return [] }
+        let start = min(max(startPageIndex, 0), pages.count)
+        guard start < pages.count else { return [] }
+        var result: [Chunk] = []
+        for index in start..<pages.count {
+            let page = pages[index]
+            guard !page.isEmpty else { continue }
+            for text in chunks(from: page) {
+                result.append(Chunk(text: text, pageIndex: index))
+            }
+        }
+        return result
+    }
+
     /// Extractable text from `startPageIndex` through the last page, in order.
     /// Empty pages are skipped. An index at or past the end yields an empty string.
     static func joined(_ pages: [String], startingAt startPageIndex: Int) -> String {
@@ -168,6 +193,14 @@ enum ReadAloudText {
     }
 }
 
+/// A page read-aloud has started speaking, for one open PDF.
+/// `id` changes when the reader should turn. Later utterances on that same page keep the previous value.
+struct ReadAloudSpokenPage: Equatable {
+    var pageIndex: Int
+    var documentID: ObjectIdentifier
+    var id: Int
+}
+
 enum ReadAloudState: Equatable {
     case noDocument
     case noExtractableText
@@ -179,6 +212,8 @@ enum ReadAloudState: Equatable {
 
 /// Speaks the open PDF with the system voice. `AVSpeechSynthesizer` runs on device.
 /// No cloud TTS account, no upload, and no extra entitlement.
+/// While a session is speaking or paused, `spokenPage` is the page whose text
+/// has started. The reader turns to that page. Stop and a natural finish clear it.
 @MainActor
 @Observable
 final class ReadAloudController {
@@ -189,6 +224,9 @@ final class ReadAloudController {
 
     private(set) var state: ReadAloudState = .noDocument
     private(set) var statusText: String?
+    /// Page of the utterance that just started, while this session is following.
+    /// Nil when speech is stopped or has not started. Unchanged for later utterances on the same page.
+    private(set) var spokenPage: ReadAloudSpokenPage?
 
     private let synthesizer = AVSpeechSynthesizer()
     private let callbacks = SpeechCallbacks()
@@ -200,9 +238,12 @@ final class ReadAloudController {
     private var currentPageIndex = 0
     /// Page captured when a new Start is requested, including a start that waits for cancel.
     private var pendingStartPage: Int?
-    private var pendingChunks: [String] = []
+    private var pendingChunks: [ReadAloudText.Chunk] = []
     private var nextChunkIndex = 0
     private var session = UUID()
+    /// Session whose page is already published. Same-page utterances in this session do not publish again.
+    private var followedSession: UUID?
+    private var spokenPageID = 0
     /// Utterances already handed to the synthesizer and not yet finished. Keeps the next sentence queued so playback does not wait on the delegate.
     private var inFlight = 0
     private var selectedVoice: AVSpeechSynthesisVoice?
@@ -212,9 +253,9 @@ final class ReadAloudController {
     private var resumeAfterCancel = false
 
     init() {
-        callbacks.onStart = { [weak self] token in
+        callbacks.onStart = { [weak self] token, pageIndex in
             Task { @MainActor in
-                self?.speechStarted(token)
+                self?.speechStarted(token, pageIndex: pageIndex)
             }
         }
         callbacks.onFinish = { [weak self] token in
@@ -357,7 +398,7 @@ final class ReadAloudController {
         print("PDF Reader: read-aloud stop active=\(wasActive) state=\(stateLabel)")
     }
 
-    private func speechStarted(_ token: UUID) {
+    private func speechStarted(_ token: UUID, pageIndex: Int) {
         guard token == session else { return }
         if !announcedStart {
             announcedStart = true
@@ -366,6 +407,32 @@ final class ReadAloudController {
         if state == .speaking {
             statusText = "Speaking"
         }
+        followSpokenPage(pageIndex)
+    }
+
+    /// Asks the reader to show `pageIndex` when speech of that page begins.
+    /// A paused utterance can still report its start; that is the page pause stays on.
+    /// Later utterances on the same page in this session do not ask again.
+    private func followSpokenPage(_ pageIndex: Int) {
+        guard state == .speaking || state == .paused else { return }
+        guard let documentID = documentIdentity else { return }
+        guard pageTexts.indices.contains(pageIndex) else { return }
+        if followedSession == session,
+           spokenPage?.documentID == documentID,
+           spokenPage?.pageIndex == pageIndex {
+            return
+        }
+        followedSession = session
+        spokenPageID += 1
+        spokenPage = ReadAloudSpokenPage(pageIndex: pageIndex, documentID: documentID, id: spokenPageID)
+        print("PDF Reader: read-aloud follow page=\(pageIndex + 1)")
+    }
+
+    /// Stops automatic page turns. Does not move the reader.
+    private func endPageFollow() {
+        followedSession = nil
+        guard spokenPage != nil else { return }
+        spokenPage = nil
     }
 
     private func speechFinished(_ token: UUID) {
@@ -379,6 +446,7 @@ final class ReadAloudController {
             nextChunkIndex = 0
             state = .stopped
             statusText = "Finished"
+            endPageFollow()
             print("PDF Reader: read-aloud finished while paused")
             revealNoTextIfIdleRangeEmpty()
             return
@@ -397,6 +465,7 @@ final class ReadAloudController {
             pendingChunks = []
             nextChunkIndex = 0
             inFlight = 0
+            endPageFollow()
             if state == .speaking || state == .paused {
                 state = .stopped
                 statusText = "Stopped"
@@ -415,6 +484,7 @@ final class ReadAloudController {
             pageTexts = []
             pendingChunks = []
             currentPageIndex = 0
+            endPageFollow()
             state = .noDocument
             statusText = nil
             print("PDF Reader: read-aloud cleared (no document open)")
@@ -470,7 +540,7 @@ final class ReadAloudController {
         let page = pendingStartPage ?? currentPageIndex
         pendingStartPage = nil
         let text = speakableText(from: page)
-        let chunks = ReadAloudText.chunks(from: text)
+        let chunks = ReadAloudText.chunks(from: pageTexts, startingAt: page)
         guard !chunks.isEmpty else {
             state = .noExtractableText
             statusText = nil
@@ -482,6 +552,8 @@ final class ReadAloudController {
         inFlight = 0
         pendingChunks = chunks
         nextChunkIndex = 0
+        // Drop the previous session's page before the first utterance of this one.
+        endPageFollow()
         let language = AVSpeechSynthesisVoice.currentLanguageCode()
         selectedVoice = AVSpeechSynthesisVoice(language: language)
         print("PDF Reader: read-aloud start title=\(documentTitle ?? "untitled") page=\(page + 1) chunks=\(chunks.count) characters=\(text.count) voice=\(voiceDescription(selectedVoice))")
@@ -532,10 +604,10 @@ final class ReadAloudController {
             let total = pendingChunks.count
             nextChunkIndex += 1
             inFlight += 1
-            let utterance = AVSpeechUtterance(string: chunk)
+            let utterance = AVSpeechUtterance(string: chunk.text)
             utterance.voice = selectedVoice
-            UtteranceSession.stamp(session, on: utterance)
-            print("PDF Reader: read-aloud queue chunk \(position)/\(total) characters=\(chunk.count)")
+            UtteranceSession.stamp(session, pageIndex: chunk.pageIndex, on: utterance)
+            print("PDF Reader: read-aloud queue chunk \(position)/\(total) characters=\(chunk.text.count) page=\(chunk.pageIndex + 1)")
             synthesizer.speak(utterance)
         }
         if inFlight == 0 {
@@ -543,6 +615,7 @@ final class ReadAloudController {
             nextChunkIndex = 0
             state = .stopped
             statusText = "Finished"
+            endPageFollow()
             print("PDF Reader: read-aloud finished")
             revealNoTextIfIdleRangeEmpty()
         }
@@ -554,6 +627,7 @@ final class ReadAloudController {
         inFlight = 0
         announcedStart = false
         session = UUID()
+        endPageFollow()
         if synthesizer.isSpeaking || synthesizer.isPaused {
             awaitingCancel = true
             synthesizer.stopSpeaking(at: .immediate)
@@ -586,40 +660,48 @@ final class ReadAloudController {
 /// Retained by `ReadAloudController` because `AVSpeechSynthesizer.delegate` is weak.
 /// The session id is read here, while the utterance is still alive, and then applied on the main actor.
 private final class SpeechCallbacks: NSObject, AVSpeechSynthesizerDelegate {
-    var onStart: ((UUID) -> Void)?
+    var onStart: ((UUID, Int) -> Void)?
     var onFinish: ((UUID) -> Void)?
     var onCancel: ((UUID) -> Void)?
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
-        guard let token = UtteranceSession.session(of: utterance) else { return }
-        onStart?(token)
+        guard let stamped = UtteranceSession.stamped(utterance) else { return }
+        onStart?(stamped.session, stamped.pageIndex)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        guard let token = UtteranceSession.session(of: utterance) else { return }
-        onFinish?(token)
+        guard let stamped = UtteranceSession.stamped(utterance) else { return }
+        onFinish?(stamped.session)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        guard let token = UtteranceSession.session(of: utterance) else { return }
-        onCancel?(token)
+        guard let stamped = UtteranceSession.stamped(utterance) else { return }
+        onCancel?(stamped.session)
     }
 }
 
 /// Stamps the speech session onto an utterance without using the object's address.
 /// `AVSpeechUtterance` has no user-info field; an associated object travels with the instance the delegate receives.
 private enum UtteranceSession {
-    static func stamp(_ session: UUID, on utterance: AVSpeechUtterance) {
+    struct Stamp {
+        var session: UUID
+        var pageIndex: Int
+    }
+
+    static func stamp(_ session: UUID, pageIndex: Int, on utterance: AVSpeechUtterance) {
         objc_setAssociatedObject(
             utterance,
             tokenKey,
-            ReadAloudUtteranceToken(session: session),
+            ReadAloudUtteranceToken(session: session, pageIndex: pageIndex),
             .OBJC_ASSOCIATION_RETAIN_NONATOMIC
         )
     }
 
-    static func session(of utterance: AVSpeechUtterance) -> UUID? {
-        (objc_getAssociatedObject(utterance, tokenKey) as? ReadAloudUtteranceToken)?.session
+    static func stamped(_ utterance: AVSpeechUtterance) -> Stamp? {
+        guard let token = objc_getAssociatedObject(utterance, tokenKey) as? ReadAloudUtteranceToken else {
+            return nil
+        }
+        return Stamp(session: token.session, pageIndex: token.pageIndex)
     }
 
     /// Kept alive for the process so `tokenKey` never dangles.
@@ -629,7 +711,11 @@ private enum UtteranceSession {
 
 private final class ReadAloudUtteranceToken: NSObject {
     let session: UUID
-    init(session: UUID) { self.session = session }
+    let pageIndex: Int
+    init(session: UUID, pageIndex: Int) {
+        self.session = session
+        self.pageIndex = pageIndex
+    }
 }
 
 private final class ReadAloudUtteranceTokenKey: NSObject {}

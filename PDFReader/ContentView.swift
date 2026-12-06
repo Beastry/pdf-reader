@@ -114,6 +114,15 @@ struct ContentView: View {
         .onChange(of: library.pageIndex) { _, index in
             readAloud.noteVisiblePage(index)
         }
+        .onChange(of: readAloud.spokenPage) { _, spoken in
+            // Same page change as Previous/Next, bookmarks, and the outline.
+            // Nil means follow has stopped, so the visible page stays put.
+            // A request for a document that is no longer open is ignored.
+            guard let spoken,
+                  let pdf = library.activePDF,
+                  ObjectIdentifier(pdf) == spoken.documentID else { return }
+            library.showReadAloudPage(spoken.pageIndex, in: pdf)
+        }
         .onChange(of: library.selectedID) { _, _ in
             isAddingBookmark = false
         }
