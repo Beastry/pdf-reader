@@ -14,6 +14,7 @@
 		B1A500010000000000000025 /* PDFKitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A500010000000000000017 /* PDFKitView.swift */; };
 		B1A500010000000000000026 /* ReadAloudController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A500010000000000000018 /* ReadAloudController.swift */; };
 		B1A500010000000000000027 /* DocumentOutline.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A500010000000000000019 /* DocumentOutline.swift */; };
+		B1A500010000000000000028 /* PDFTextFind.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A50001000000000000001A /* PDFTextFind.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -24,6 +25,7 @@
 		B1A500010000000000000017 /* PDFKitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFKitView.swift; sourceTree = "<group>"; };
 		B1A500010000000000000018 /* ReadAloudController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadAloudController.swift; sourceTree = "<group>"; };
 		B1A500010000000000000019 /* DocumentOutline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentOutline.swift; sourceTree = "<group>"; };
+		B1A50001000000000000001A /* PDFTextFind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFTextFind.swift; sourceTree = "<group>"; };
 		B1A500010000000000000014 /* PDFReader.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PDFReader.entitlements; sourceTree = "<group>"; };
 		B1A500010000000000000015 /* PDFReader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PDFReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -64,6 +66,7 @@
 				B1A500010000000000000017 /* PDFKitView.swift */,
 				B1A500010000000000000018 /* ReadAloudController.swift */,
 				B1A500010000000000000019 /* DocumentOutline.swift */,
+				B1A50001000000000000001A /* PDFTextFind.swift */,
 				B1A500010000000000000013 /* Assets.xcassets */,
 				B1A500010000000000000014 /* PDFReader.entitlements */,
 			);
@@ -145,6 +148,7 @@
 				B1A500010000000000000025 /* PDFKitView.swift in Sources */,
 				B1A500010000000000000026 /* ReadAloudController.swift in Sources */,
 				B1A500010000000000000027 /* DocumentOutline.swift in Sources */,
+				B1A500010000000000000028 /* PDFTextFind.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -9,6 +9,10 @@ import SwiftUI
 struct PDFKitView: NSViewRepresentable {
     let document: PDFDocument
     let pageIndex: Int
+    /// PDFKit selection for the current find match. Nil clears the selection.
+    var highlightedSelection: PDFSelection? = nil
+    /// Changes when a new match should be shown, including when the selection is cleared.
+    var highlightToken: Int = 0
     var onPageChange: (PDFDocument, Int) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -22,13 +26,25 @@ struct PDFKitView: NSViewRepresentable {
         pdfView.displayDirection = .vertical
         pdfView.displaysPageBreaks = true
         context.coordinator.attach(to: pdfView)
-        context.coordinator.render(pdfView, document: document, pageIndex: pageIndex)
+        context.coordinator.render(
+            pdfView,
+            document: document,
+            pageIndex: pageIndex,
+            highlightedSelection: highlightedSelection,
+            highlightToken: highlightToken
+        )
         return pdfView
     }
 
     func updateNSView(_ pdfView: ReaderPDFView, context: Context) {
         context.coordinator.onPageChange = onPageChange
-        context.coordinator.render(pdfView, document: document, pageIndex: pageIndex)
+        context.coordinator.render(
+            pdfView,
+            document: document,
+            pageIndex: pageIndex,
+            highlightedSelection: highlightedSelection,
+            highlightToken: highlightToken
+        )
     }
 
     /// PDFKit selects page 1 when a document is attached, and can do it again when autoscale
@@ -68,6 +84,21 @@ struct PDFKitView: NSViewRepresentable {
             }
             installScrollObserverIfNeeded()
             revealRestoredPageIfNeeded()
+        }
+
+        /// Find, Find Next, and Find Previous are menu shortcuts. Let the menu handle them
+        /// while this view is first responder. Other keys, including Go to Page (⇧⌘G), stay as they are.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let characters = event.charactersIgnoringModifiers?.lowercased()
+            let commandFind = flags.contains(.command)
+                && !flags.contains(.shift)
+                && !flags.contains(.control)
+                && (characters == "f" || characters == "g")
+            if commandFind {
+                return false
+            }
+            return super.performKeyEquivalent(with: event)
         }
 
         deinit {
@@ -141,6 +172,8 @@ struct PDFKitView: NSViewRepresentable {
         private weak var pdfView: ReaderPDFView?
         private var pageSyncGeneration = 0
         private var programmaticDepth = 0
+        private var appliedHighlightToken = -1
+        private var highlightApplyID = 0
 
         init(onPageChange: @escaping (PDFDocument, Int) -> Void) {
             self.onPageChange = onPageChange
@@ -185,11 +218,19 @@ struct PDFKitView: NSViewRepresentable {
             }
         }
 
-        func render(_ pdfView: ReaderPDFView, document: PDFDocument, pageIndex: Int) {
+        func render(
+            _ pdfView: ReaderPDFView,
+            document: PDFDocument,
+            pageIndex: Int,
+            highlightedSelection: PDFSelection?,
+            highlightToken: Int
+        ) {
             let index = clamped(pageIndex, in: document)
             let documentChanged = pdfView.document !== document
             if documentChanged {
+                appliedHighlightToken = -1
                 withoutAdoptingPageChange {
+                    pdfView.setCurrentSelection(nil, animate: false)
                     pdfView.document = document
                     pdfView.autoScales = true
                 }
@@ -202,16 +243,52 @@ struct PDFKitView: NSViewRepresentable {
                 DispatchQueue.main.async {
                     pdfView.window?.makeFirstResponder(pdfView)
                 }
-                return
+            } else {
+                if let armed = pdfView.restorePageIndex, armed != index {
+                    pdfView.cancelRestore()
+                }
+                if pdfView.restorePageIndex == nil {
+                    show(index, in: document, on: pdfView)
+                }
             }
 
-            if let armed = pdfView.restorePageIndex, armed != index {
-                pdfView.cancelRestore()
+            if highlightToken != appliedHighlightToken {
+                appliedHighlightToken = highlightToken
+                applyHighlight(highlightedSelection, expectedDocument: document, on: pdfView)
             }
-            if pdfView.restorePageIndex != nil {
+        }
+
+        /// Selects one find match and scrolls it into view. A nil selection clears the highlight
+        /// and does not move the page. This does not write the PDF.
+        private func applyHighlight(
+            _ selection: PDFSelection?,
+            expectedDocument: PDFDocument,
+            on pdfView: ReaderPDFView
+        ) {
+            highlightApplyID += 1
+            let applyID = highlightApplyID
+            guard let selection,
+                  let page = selection.pages.first,
+                  page.document === expectedDocument,
+                  expectedDocument.index(for: page) != NSNotFound else {
+                withoutAdoptingPageChange {
+                    pdfView.setCurrentSelection(nil, animate: false)
+                }
                 return
             }
-            show(index, in: document, on: pdfView)
+            pdfView.cancelRestore()
+            withoutAdoptingPageChange {
+                pdfView.setCurrentSelection(selection, animate: false)
+                pdfView.go(to: selection)
+            }
+            DispatchQueue.main.async { [weak self, weak pdfView] in
+                guard let self, let pdfView, applyID == self.highlightApplyID else { return }
+                guard pdfView.document === expectedDocument else { return }
+                self.withoutAdoptingPageChange {
+                    pdfView.setCurrentSelection(selection, animate: false)
+                    pdfView.scrollSelectionToVisible(nil)
+                }
+            }
         }
 
         private func show(_ index: Int, in document: PDFDocument, on pdfView: PDFView) {

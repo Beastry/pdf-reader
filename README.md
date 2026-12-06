@@ -6,7 +6,7 @@ Repository: [Beastry/pdf-reader](https://github.com/Beastry/pdf-reader)
 
 Idea source: [Beastry/ideas#2](https://github.com/Beastry/ideas/issues/2)
 
-This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. Opening a document from the library again returns to the last page you were reading. That page is stored in the library on this Mac and is not written into the PDF. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. A library document can also have named page bookmarks. Those bookmarks are stored in the library on this Mac and are not written into the PDF. When the open PDF has an outline PDFKit can read, the app lists that outline and can jump to the page for an entry. The outline is read only: it is not edited, not written back, and not copied into the named page bookmarks. The reader can jump to a given page by number. It does not annotate, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
+This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. Opening a document from the library again returns to the last page you were reading. That page is stored in the library on this Mac and is not written into the PDF. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. A library document can also have named page bookmarks. Those bookmarks are stored in the library on this Mac and are not written into the PDF. When the open PDF has an outline PDFKit can read, the app lists that outline and can jump to the page for an entry. The outline is read only: it is not edited, not written back, and not copied into the named page bookmarks. The reader can jump to a given page by number. The reader can also find selectable text in the open PDF and jump to a match. That search is not OCR and does not upload the PDF. It does not annotate, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
 
 The provisional bundle identifier is `app.beastry.pdfreader`. A license has not been chosen. In-app labels are English for now.
 
@@ -22,7 +22,7 @@ Requirements: a Mac with Xcode installed (macOS SDK included). The app's deploym
 ## Open a PDF and use the library
 
 1. In the app, choose **Open PDF…** (toolbar, the empty-library button, or **File → Open PDF…**, shortcut ⌘O).
-2. Choose one or more local PDF files. Each file that can be read is added to the library, and the first of those opens in the reader. Scroll to move through the pages, or use **Previous Page** and **Next Page** (⌘↑ and ⌘↓). You can also jump to a given page by number. See **Go to a page**.
+2. Choose one or more local PDF files. Each file that can be read is added to the library, and the first of those opens in the reader. Scroll to move through the pages, or use **Previous Page** and **Next Page** (⌘↑ and ⌘↓). You can also jump to a given page by number. See **Go to a page**. You can find selectable text and jump to a match. See **Find text in the open PDF**.
 3. Added files appear in the **Library** list. Select a row to open that document again, on the last page you were reading. Each document remembers its own page.
 4. Quit the app and launch it again. The library list is still there. Select a document to reopen it on that page. A document you have not paged through, including one just added, still opens on page 1.
 
@@ -43,6 +43,33 @@ Invalid input is rejected. The reader stays on the current page, and the panel s
 - 0, or a number past the last page: that page is outside this PDF. Enter a page from 1 to the page count.
 
 Spaces around a whole number are ignored (`4` and ` 4 ` are the same page). These entries do not crash the app.
+
+### Find text in the open PDF
+
+PDF Reader is a provisional name.
+
+With a PDF open, choose **Find…** in the toolbar or **Find → Find…** (⌘F). Type text and choose **Find**, or press Return in the field.
+
+Find searches only the text layer PDFKit already exposes (`PDFDocument.findString`). It does not run OCR, does not upload the PDF, and does not write the PDF. The query is not saved in `library.json`.
+
+Matching strategy:
+
+- Leading and trailing spaces are ignored. A query that is empty after that is not searched, and the page does not change.
+- The search is case-insensitive (`NSString.CompareOptions.caseInsensitive` only). `PDF` matches `pdf`.
+- It is a substring search as PDFKit implements `findString`, not a whole-word search and not a regular expression.
+- This app does not pass `.literal`, `.diacriticInsensitive`, `.widthInsensitive`, or `.backwards`, and it does not add its own case, diacritic, width, or locale folding. Diacritics and fullwidth characters follow whatever PDFKit does for case-insensitive `findString`. Accept a match when that call returns it.
+
+When PDFKit returns at least one match, the reader shows the first match in the order `findString` returns and selects it with PDFKit’s selection. The page change uses the same path as **Previous Page**, **Next Page**, a page bookmark, an outline entry, **Go to Page**, and read-aloud page follow, so the last page read is saved in the library on this Mac.
+
+**Find Next** (⌘G) and **Find Previous** (⌥⌘G) move through those matches and wrap around. **Find** again with the same text also moves to the next match. **Find Previous** uses ⌥⌘G because **Go to Page** already uses ⇧⌘G. A match on the page already on screen does not rewrite `library.json`. If this query does not already have matches, **Find**, **Find Next**, and **Find Previous** all start at the first match.
+
+If nothing matches, the find bar says **No matches.** The reader stays on the current page. The PDF file is not changed, and a search that does not jump does not rewrite `library.json`.
+
+If the PDF has no extractable text, such as a scan or an image-only file, the find bar uses the same banner style as read-aloud and says **Text could not be extracted from this PDF.** OCR is not used, and the PDF is not sent anywhere.
+
+Close the find bar with the close button or Escape. That clears the highlight. It does not change the page and does not write the query into the library.
+
+App Sandbox stays on. No network entitlement is used.
 
 ### How the library is stored
 
@@ -109,7 +136,7 @@ No entitlement was added for speech. App Sandbox stays on, including the existin
 
 想法来源：[https://github.com/Beastry/ideas/issues/2](https://github.com/Beastry/ideas/issues/2)
 
-这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。从资料库再次打开一份文档时，会回到上次阅读的那一页。这一页记在这台 Mac 的资料库里，不会写进 PDF 文件。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。资料库中的文档还可以有带名称的页码书签。这些书签记在这台 Mac 的资料库里，不会写进 PDF 文件。如果打开的 PDF 带有 PDFKit 能读到的大纲，应用会列出这份大纲，并可以跳到某一条对应的页面。大纲只读：不会编辑、不会写回文件，也不会复制成带名称的页码书签。阅读器可以按页码跳到指定页。不会做标注、合并、拆分或编辑，也没有云同步或其他平台版本。
+这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。从资料库再次打开一份文档时，会回到上次阅读的那一页。这一页记在这台 Mac 的资料库里，不会写进 PDF 文件。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。资料库中的文档还可以有带名称的页码书签。这些书签记在这台 Mac 的资料库里，不会写进 PDF 文件。如果打开的 PDF 带有 PDFKit 能读到的大纲，应用会列出这份大纲，并可以跳到某一条对应的页面。大纲只读：不会编辑、不会写回文件，也不会复制成带名称的页码书签。阅读器可以按页码跳到指定页。阅读器也可以在打开的 PDF 里查找可选中文本并跳到匹配处。这一查找不是 OCR，也不会上传 PDF。不会做标注、合并、拆分或编辑，也没有云同步或其他平台版本。
 
 临时 Bundle ID：`app.beastry.pdfreader`。许可证尚未由维护者决定，本仓库没有添加许可证。窗口里的按钮目前是英文。
 
@@ -125,7 +152,7 @@ No entitlement was added for speech. App Sandbox stays on, including the existin
 ### 打开 PDF 并使用资料库
 
 1. 在应用里选择 **Open PDF…**（工具栏、资料库为空时的按钮，或菜单 **File → Open PDF…**，快捷键 ⌘O）。
-2. 选择一个或多个本地 PDF。能读开的文件会加入资料库，其中第一个会在阅读区打开。可以滚动阅读，也可以用 **Previous Page** 和 **Next Page**（⌘↑ 和 ⌘↓）翻页。也可以按页码跳到指定页，见下文 **跳转到指定页**。
+2. 选择一个或多个本地 PDF。能读开的文件会加入资料库，其中第一个会在阅读区打开。可以滚动阅读，也可以用 **Previous Page** 和 **Next Page**（⌘↑ 和 ⌘↓）翻页。也可以按页码跳到指定页，见下文 **跳转到指定页**。也可以查找可选中文本并跳到匹配处，见下文 **在打开的 PDF 中查找文本**。
 3. 加入的文件会出现在 **Library** 列表中。点某一行会再次打开该文档，并回到上次阅读的那一页。每份文档各自记住自己的页码。
 4. 退出应用后重新打开。资料库列表还在。点选文档会从那一页再次打开。还没有翻过页的文档（包括刚加入的）仍然从第 1 页打开。
 
@@ -146,6 +173,33 @@ PDF 已经打开时，页码栏显示 **Page N of M**。可以选择这一栏上
 - 0，或超过最后一页的数字：这一页不在这份 PDF 里。请输入从 1 到总页数之间的页码。
 
 整数前后的空格会被忽略（`4` 和 ` 4 ` 是同一页）。这些输入不会让应用崩溃。
+
+### 在打开的 PDF 中查找文本
+
+PDF Reader 仍是暂定名。
+
+PDF 已经打开时，可以选择工具栏上的 **Find…**，或菜单 **Find → Find…**（⌘F）。输入文字后选择 **Find**，或在输入框里按 Return。
+
+查找只用 PDFKit 已经能读到的文本层（`PDFDocument.findString`）。不会做 OCR，不会上传 PDF，也不会写入 PDF。查询词不会写入 `library.json`。
+
+匹配方式：
+
+- 查询词前后的空格会被忽略。去掉空格后如果为空，则不会搜索，页面也不改变。
+- 不区分大小写（只传入 `NSString.CompareOptions.caseInsensitive`）。`PDF` 可以匹配 `pdf`。
+- 按 PDFKit `findString` 的子串查找，不是整词，也不是正则表达式。
+- 本应用不传入 `.literal`、`.diacriticInsensitive`、`.widthInsensitive` 或 `.backwards`，也不再做自己的大小写、变音符号、全角半角或区域折叠。变音符号和全角字符以 PDFKit 在不区分大小写的 `findString` 下的结果为准。该调用返回的匹配即算命中。
+
+PDFKit 至少返回一处匹配时，阅读器显示 `findString` 返回顺序中的第一处，并用 PDFKit 的选区标出。翻页使用与 **Previous Page**、**Next Page**、页码书签、大纲条目、**Go to Page** 和朗读跟随相同的路径，所以上次阅读的页码会记在这台 Mac 的资料库里。
+
+**Find Next**（⌘G）和 **Find Previous**（⌥⌘G）在这些匹配之间移动，到头后会绕回。同一段文字再次选择 **Find** 也会移到下一处。**Find Previous** 使用 ⌥⌘G，是因为 **Go to Page** 已经使用 ⇧⌘G。匹配就在当前页时，不会改写 `library.json`。如果这段查询还没有匹配结果，**Find**、**Find Next** 和 **Find Previous** 都从第一处匹配开始。
+
+如果没有匹配，查找栏显示 **No matches.**（无匹配）。阅读器留在当前页。PDF 文件不会改变。没有发生跳转的查找不会改写 `library.json`。
+
+如果 PDF 没有可抽取文本（例如扫描件或纯图片），查找栏会用与朗读相同的横幅样式显示 **Text could not be extracted from this PDF.**（无法提取文本）。不会做 OCR，也不会把 PDF 发送到别处。
+
+用关闭按钮或 Escape 关掉查找栏会清掉选区高亮。不会改当前页，也不会把查询词写入资料库。
+
+App Sandbox 保持开启。不使用网络权限。
 
 ### 资料库如何保存
 
