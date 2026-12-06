@@ -149,7 +149,13 @@ struct ContentView: View {
                     readAloudBar
                     if pdf.pageCount > 0 {
                         pageBar(pageCount: pdf.pageCount)
-                        PDFKitView(document: pdf, pageIndex: $library.pageIndex)
+                        PDFKitView(
+                            document: pdf,
+                            pageIndex: library.pageIndex,
+                            onPageChange: { document, index in
+                                library.noteVisiblePage(index, in: document)
+                            }
+                        )
                     } else {
                         ContentUnavailableView(
                             "No Pages",
