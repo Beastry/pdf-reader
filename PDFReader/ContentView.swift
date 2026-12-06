@@ -10,6 +10,12 @@ struct ContentView: View {
     @State private var bookmarkDraftPageIndex = 0
     @State private var bookmarkDraftDocumentID: LibraryEntry.ID?
     @FocusState private var bookmarkTitleFieldFocused: Bool
+    @State private var isGoingToPage = false
+    @State private var goToPageDraft = ""
+    @State private var goToPageMessage: String?
+    /// Draft that produced `goToPageMessage`. Editing away from it hides the message.
+    @State private var goToPageRejectedDraft: String?
+    @FocusState private var goToPageFieldFocused: Bool
 
     var body: some View {
         NavigationSplitView {
@@ -109,6 +115,7 @@ struct ContentView: View {
             )
             if identity == nil {
                 outlineMemory.clear()
+                isGoingToPage = false
             }
         }
         .onChange(of: library.pageIndex) { _, index in
@@ -125,6 +132,16 @@ struct ContentView: View {
         }
         .onChange(of: library.selectedID) { _, _ in
             isAddingBookmark = false
+            isGoingToPage = false
+        }
+        .commands {
+            CommandMenu("Go") {
+                Button("Go to Page…") {
+                    beginGoToPage()
+                }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(library.pageCount < 1)
+            }
         }
     }
 
@@ -449,6 +466,7 @@ struct ContentView: View {
 
     private func beginAddBookmark() {
         guard let id = library.selectedID, library.pageCount > 0 else { return }
+        isGoingToPage = false
         bookmarkDraftDocumentID = id
         bookmarkDraftPageIndex = library.pageIndex
         bookmarkTitleDraft = "\(library.pageIndex + 1)"
@@ -462,13 +480,100 @@ struct ContentView: View {
     }
 
     private func pageBar(pageCount: Int) -> some View {
-        Text("Page \(library.pageIndex + 1) of \(pageCount)")
-            .font(.callout)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(.bar)
+        HStack(spacing: 8) {
+            Spacer(minLength: 8)
+            Button {
+                beginGoToPage()
+            } label: {
+                Text("Page \(library.pageIndex + 1) of \(pageCount)")
+                    .font(.callout)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Go to Page…")
+            .accessibilityLabel("Page \(library.pageIndex + 1) of \(pageCount)")
+            .accessibilityHint("Go to a page by number")
+            Spacer(minLength: 8)
+            Button("Go to Page…") {
+                beginGoToPage()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("Enter a page number from 1 to \(pageCount)")
+            .popover(isPresented: $isGoingToPage, arrowEdge: .top) {
+                goToPagePopover(pageCount: pageCount)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    private func goToPagePopover(pageCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Go to Page")
+                .font(.headline)
+            TextField("Page number", text: $goToPageDraft)
+                .textFieldStyle(.roundedBorder)
+                .focused($goToPageFieldFocused)
+                .onSubmit { commitGoToPage() }
+            Text("Enter a page from 1 to \(pageCount). Page 1 is the first page.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let goToPageMessage, goToPageDraft == goToPageRejectedDraft {
+                Text(goToPageMessage)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(goToPageMessage)
+            }
+            Text("The PDF file is not changed.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    isGoingToPage = false
+                }
+                Button("Go") {
+                    commitGoToPage()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
+        .onAppear {
+            goToPageFieldFocused = true
+        }
+    }
+
+    private func beginGoToPage() {
+        guard library.pageCount > 0 else { return }
+        isAddingBookmark = false
+        if isGoingToPage {
+            goToPageFieldFocused = true
+            return
+        }
+        goToPageDraft = ""
+        goToPageMessage = nil
+        goToPageRejectedDraft = nil
+        isGoingToPage = true
+    }
+
+    private func commitGoToPage() {
+        guard isGoingToPage else { return }
+        if let message = library.goToDisplayedPage(goToPageDraft) {
+            goToPageRejectedDraft = goToPageDraft
+            goToPageMessage = message
+            goToPageFieldFocused = true
+            return
+        }
+        isGoingToPage = false
     }
 
     private var selection: Binding<LibraryEntry.ID?> {
