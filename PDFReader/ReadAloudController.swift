@@ -8,19 +8,30 @@ enum ReadAloudText {
     /// Short utterances so pause and stop apply promptly.
     static let maximumUtteranceLength = 400
 
-    /// Extractable text for the whole document, pages in order.
-    /// Empty when every page has no selectable text (a scan or image-only PDF).
-    static func extract(from document: PDFDocument) -> String {
-        var parts: [String] = []
-        parts.reserveCapacity(document.pageCount)
+    /// Normalized text of each page, in order. An empty string means that page has no selectable text.
+    static func pageTexts(from document: PDFDocument) -> [String] {
+        var pages: [String] = []
+        pages.reserveCapacity(document.pageCount)
         for index in 0..<document.pageCount {
             let piece: String = autoreleasepool {
                 guard let page = document.page(at: index) else { return "" }
                 return pageText(page)
             }
-            if !piece.isEmpty {
-                parts.append(piece)
-            }
+            pages.append(piece)
+        }
+        return pages
+    }
+
+    /// Extractable text from `startPageIndex` through the last page, in order.
+    /// Empty pages are skipped. An index at or past the end yields an empty string.
+    static func joined(_ pages: [String], startingAt startPageIndex: Int) -> String {
+        guard !pages.isEmpty else { return "" }
+        let start = min(max(startPageIndex, 0), pages.count)
+        guard start < pages.count else { return "" }
+        var parts: [String] = []
+        parts.reserveCapacity(pages.count - start)
+        for page in pages[start...] where !page.isEmpty {
+            parts.append(page)
         }
         return parts.joined(separator: "\n")
     }
@@ -173,6 +184,8 @@ enum ReadAloudState: Equatable {
 final class ReadAloudController {
     static let noTextMessage = "Text could not be extracted from this PDF."
     static let noTextDetail = "Read-aloud needs selectable text. This document may be a scan or an image-only file. Nothing is spoken. OCR is not used, and the PDF is not sent anywhere."
+    static let noTextFromHereMessage = "Text could not be extracted from this page or later pages."
+    static let noTextFromHereDetail = "Read-aloud starts at the current page and needs selectable text on this page or a later page. Nothing is spoken. OCR is not used, and the PDF is not sent anywhere."
 
     private(set) var state: ReadAloudState = .noDocument
     private(set) var statusText: String?
@@ -181,7 +194,12 @@ final class ReadAloudController {
     private let callbacks = SpeechCallbacks()
     private var documentIdentity: ObjectIdentifier?
     private var documentTitle: String?
-    private var cachedText = ""
+    /// Normalized text for every page of the open document. Empty entries have no selectable text.
+    private var pageTexts: [String] = []
+    /// Zero-based page the reader is showing. A new Start speaks from here onward.
+    private var currentPageIndex = 0
+    /// Page captured when a new Start is requested, including a start that waits for cancel.
+    private var pendingStartPage: Int?
     private var pendingChunks: [String] = []
     private var nextChunkIndex = 0
     private var session = UUID()
@@ -212,10 +230,23 @@ final class ReadAloudController {
         synthesizer.delegate = callbacks
     }
 
+    /// Banner title when `state` is `.noExtractableText`.
+    /// A document with no text layer keeps the original wording. A later page with no text from here on uses the same style with a page-range wording.
+    var noTextBannerMessage: String {
+        hasExtractableTextBeforeCurrentPage ? Self.noTextFromHereMessage : Self.noTextMessage
+    }
+
+    var noTextBannerDetail: String {
+        hasExtractableTextBeforeCurrentPage ? Self.noTextFromHereDetail : Self.noTextDetail
+    }
+
     var canStart: Bool {
         switch state {
-        case .ready, .stopped, .paused:
-            return !cachedText.isEmpty && documentIdentity != nil
+        case .paused:
+            // Resume does not depend on the page now on screen.
+            return documentIdentity != nil
+        case .ready, .stopped:
+            return documentIdentity != nil && !speakableText(from: currentPageIndex).isEmpty
         case .speaking, .noDocument, .noExtractableText:
             return false
         }
@@ -230,7 +261,8 @@ final class ReadAloudController {
     }
 
     /// Call when the open document changes. The same document does not restart speech.
-    func use(document: PDFDocument?, title: String?) {
+    /// `pageIndex` is the reader's current page (zero-based). A new Start begins there.
+    func use(document: PDFDocument?, title: String?, pageIndex: Int) {
         let identity = document.map { ObjectIdentifier($0) }
         guard identity != documentIdentity else { return }
 
@@ -238,6 +270,8 @@ final class ReadAloudController {
         documentIdentity = identity
         documentTitle = title
         resumeAfterCancel = false
+        pendingStartPage = nil
+        currentPageIndex = clamped(pageIndex, count: document?.pageCount ?? 0)
         if interrupt {
             haltAudio(reason: "document changed")
             print("PDF Reader: read-aloud stopped because the open document changed")
@@ -245,18 +279,26 @@ final class ReadAloudController {
         prepare(document)
     }
 
+    /// The page the reader is showing. A new Start begins on this page.
+    /// Speaking and paused sessions keep the utterances they already queued.
+    func noteVisiblePage(_ index: Int) {
+        let page = clamped(index, count: pageTexts.count)
+        guard page != currentPageIndex else { return }
+        currentPageIndex = page
+        guard !holdsSpeakingSession else {
+            print("PDF Reader: read-aloud page is now \(page + 1) state=\(stateLabel) session unchanged")
+            return
+        }
+        refreshIdleText()
+    }
+
     func start() {
         guard documentIdentity != nil else {
             print("PDF Reader: read-aloud start ignored (no document open)")
             return
         }
-        guard state != .noExtractableText, !cachedText.isEmpty else {
-            state = .noExtractableText
-            statusText = nil
-            print("PDF Reader: read-aloud cannot start. \(Self.noTextMessage)")
-            return
-        }
         if state == .paused {
+            // Continue the paused queue. Do not slice from the current page.
             state = .speaking
             statusText = "Speaking"
             if synthesizer.isPaused {
@@ -272,9 +314,18 @@ final class ReadAloudController {
             print("PDF Reader: read-aloud start ignored (already speaking)")
             return
         }
+        let text = speakableText(from: currentPageIndex)
+        guard !text.isEmpty else {
+            pendingStartPage = nil
+            state = .noExtractableText
+            statusText = nil
+            print("PDF Reader: read-aloud cannot start from page \(currentPageIndex + 1) characters=0")
+            return
+        }
+        pendingStartPage = currentPageIndex
         if awaitingCancel {
             resumeAfterCancel = true
-            print("PDF Reader: read-aloud start will begin after the previous speech stops")
+            print("PDF Reader: read-aloud start will begin after the previous speech stops page=\(currentPageIndex + 1)")
             return
         }
         beginSpeaking()
@@ -296,11 +347,13 @@ final class ReadAloudController {
     func stop() {
         let wasActive = state == .speaking || state == .paused
         resumeAfterCancel = false
+        pendingStartPage = nil
         haltAudio(reason: "stop")
         if wasActive {
             state = .stopped
             statusText = "Stopped"
         }
+        revealNoTextIfIdleRangeEmpty()
         print("PDF Reader: read-aloud stop active=\(wasActive) state=\(stateLabel)")
     }
 
@@ -327,6 +380,7 @@ final class ReadAloudController {
             state = .stopped
             statusText = "Finished"
             print("PDF Reader: read-aloud finished while paused")
+            revealNoTextIfIdleRangeEmpty()
             return
         }
         guard state == .speaking else {
@@ -358,39 +412,69 @@ final class ReadAloudController {
 
     private func prepare(_ document: PDFDocument?) {
         guard let document else {
-            cachedText = ""
+            pageTexts = []
             pendingChunks = []
+            currentPageIndex = 0
             state = .noDocument
             statusText = nil
             print("PDF Reader: read-aloud cleared (no document open)")
             return
         }
         let started = Date()
-        let text = ReadAloudText.extract(from: document)
-        cachedText = text
+        pageTexts = ReadAloudText.pageTexts(from: document)
+        currentPageIndex = clamped(currentPageIndex, count: pageTexts.count)
         let seconds = String(format: "%.3f", Date().timeIntervalSince(started))
-        let title = documentTitle ?? "untitled"
+        let text = speakableText(from: currentPageIndex)
         if text.isEmpty {
             state = .noExtractableText
             statusText = nil
-            print("PDF Reader: text could not be extracted title=\(title) pages=\(document.pageCount) seconds=\(seconds)")
+            if hasExtractableTextBeforeCurrentPage {
+                print("PDF Reader: read-aloud has no extractable text from page \(currentPageIndex + 1) of \(document.pageCount) seconds=\(seconds)")
+            } else {
+                let title = documentTitle ?? "untitled"
+                print("PDF Reader: text could not be extracted title=\(title) pages=\(document.pageCount) seconds=\(seconds)")
+            }
         } else {
             state = .ready
             statusText = "Ready"
-            print("PDF Reader: read-aloud ready title=\(title) pages=\(document.pageCount) characters=\(text.count) seconds=\(seconds)")
+            let title = documentTitle ?? "untitled"
+            print("PDF Reader: read-aloud ready title=\(title) pages=\(document.pageCount) startPage=\(currentPageIndex + 1) characters=\(text.count) seconds=\(seconds)")
+        }
+    }
+
+    /// Updates the idle message when the visible page changes. Does not run during speech or pause.
+    private func refreshIdleText() {
+        let text = speakableText(from: currentPageIndex)
+        if text.isEmpty {
+            let becameEmpty = state != .noExtractableText
+            state = .noExtractableText
+            statusText = nil
+            if becameEmpty {
+                print("PDF Reader: read-aloud has no extractable text from page \(currentPageIndex + 1)")
+            }
+            return
+        }
+        if state == .noExtractableText || state == .noDocument {
+            state = .ready
+            statusText = "Ready"
+            print("PDF Reader: read-aloud ready from page \(currentPageIndex + 1) characters=\(text.count)")
         }
     }
 
     private func beginSpeaking() {
         guard documentIdentity != nil else {
+            pendingStartPage = nil
             print("PDF Reader: read-aloud start aborted (no document)")
             return
         }
-        let chunks = ReadAloudText.chunks(from: cachedText)
+        let page = pendingStartPage ?? currentPageIndex
+        pendingStartPage = nil
+        let text = speakableText(from: page)
+        let chunks = ReadAloudText.chunks(from: text)
         guard !chunks.isEmpty else {
             state = .noExtractableText
             statusText = nil
-            print("PDF Reader: read-aloud start aborted. \(Self.noTextMessage)")
+            print("PDF Reader: read-aloud start aborted from page \(page + 1) characters=0")
             return
         }
         session = UUID()
@@ -400,10 +484,43 @@ final class ReadAloudController {
         nextChunkIndex = 0
         let language = AVSpeechSynthesisVoice.currentLanguageCode()
         selectedVoice = AVSpeechSynthesisVoice(language: language)
-        print("PDF Reader: read-aloud start title=\(documentTitle ?? "untitled") chunks=\(chunks.count) characters=\(cachedText.count) voice=\(voiceDescription(selectedVoice))")
+        print("PDF Reader: read-aloud start title=\(documentTitle ?? "untitled") page=\(page + 1) chunks=\(chunks.count) characters=\(text.count) voice=\(voiceDescription(selectedVoice))")
         state = .speaking
         statusText = "Speaking"
         fillQueue()
+    }
+
+    private func speakableText(from pageIndex: Int) -> String {
+        ReadAloudText.joined(pageTexts, startingAt: pageIndex)
+    }
+
+    /// After speech ends, a new Start uses the visible page. If that range has no text,
+    /// show the no-text banner. Stopped or Finished stays when a later Start still has text.
+    private func revealNoTextIfIdleRangeEmpty() {
+        guard !holdsSpeakingSession else { return }
+        guard state == .stopped || state == .ready else { return }
+        guard speakableText(from: currentPageIndex).isEmpty else { return }
+        state = .noExtractableText
+        statusText = nil
+        print("PDF Reader: read-aloud has no extractable text from page \(currentPageIndex + 1)")
+    }
+
+    /// True while a Start must not rebuild the utterance queue from the visible page.
+    private var holdsSpeakingSession: Bool {
+        state == .speaking || state == .paused || resumeAfterCancel
+    }
+
+    /// Selectable text on a page before the one a new Start would use.
+    private var hasExtractableTextBeforeCurrentPage: Bool {
+        guard currentPageIndex > 0 else { return false }
+        let end = min(currentPageIndex, pageTexts.count)
+        guard end > 0 else { return false }
+        return pageTexts[..<end].contains { !$0.isEmpty }
+    }
+
+    private func clamped(_ index: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return min(max(index, 0), count - 1)
     }
 
     /// Keeps up to two utterances queued. Pause holds the queue; stop cancels it.
@@ -427,6 +544,7 @@ final class ReadAloudController {
             state = .stopped
             statusText = "Finished"
             print("PDF Reader: read-aloud finished")
+            revealNoTextIfIdleRangeEmpty()
         }
     }
 

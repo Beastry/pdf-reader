@@ -73,15 +73,15 @@ App Sandbox stays on. No network entitlement is used. Showing the outline only r
 
 ## Read a PDF aloud
 
-With a PDF already open in the reader, a **Read Aloud** bar sits above the page. The same actions are in the **Read Aloud** menu (⇧⌘R start, ⇧⌘P pause, ⇧⌘. stop).
+With a PDF already open in the reader, a **Read Aloud** bar sits above the page. The same actions are in the **Read Aloud** menu (⇧⌘R start, ⇧⌘P pause, ⇧⌘. stop). PDF Reader is a provisional name.
 
-1. **Start** speaks the open document with the Mac’s built-in system voice (`AVSpeechSynthesizer`). Speech is synthesized on this Mac. The app does not upload the PDF and does not sign in to a cloud text-to-speech service.
-2. **Pause** pauses speech. **Start** again resumes from that pause.
-3. **Stop** stops speech. It does not continue.
+1. **Start** begins a new reading with the Mac’s built-in system voice (`AVSpeechSynthesizer`). By default it speaks extractable text from the current page through the later pages. Speech is synthesized on this Mac. The app does not upload the PDF and does not sign in to a cloud text-to-speech service.
+2. **Pause** pauses speech. **Start** again resumes from that pause. The current-page default does not restart or replace that paused session.
+3. **Stop** stops speech. It does not continue. The next **Start** is a new start and begins at the page currently shown.
 
-Read-aloud uses the text layer PDFKit can already read (`PDFPage.string`, the page attributed string, and the selectable text in the page crop box). It speaks that text from the first page through the last. It does not run OCR.
+Read-aloud uses the text layer PDFKit can already read (`PDFPage.string`, the page attributed string, and the selectable text in the page crop box). A new start reads from the current page onward. It does not run OCR. Starting while the current page is page 1 reads from the beginning of the document and can continue through the rest.
 
-If the PDF has no extractable text, such as a scan or an image-only file, the bar shows **Text could not be extracted from this PDF.** Nothing is spoken.
+If the current page and every later page have no extractable text, the bar shows a message and nothing is spoken. A scan or other PDF with no text layer still shows **Text could not be extracted from this PDF.** If earlier pages have selectable text but the current page and the pages after it do not, the bar shows **Text could not be extracted from this page or later pages.** in the same style. OCR is not used, and the PDF is not sent anywhere.
 
 No entitlement was added for speech. App Sandbox stays on, including the existing read-only file access. There is no network entitlement.
 
@@ -160,14 +160,14 @@ App Sandbox 保持开启。不使用网络权限。显示大纲只读取已经�
 
 ### 朗读已打开的 PDF
 
-阅读区已经打开一份 PDF 时，页面上方有 **Read Aloud**（朗读）一栏。菜单 **Read Aloud** 里也有同样的三项（⇧⌘R 开始，⇧⌘P 暂停，⇧⌘. 停止）。
+阅读区已经打开一份 PDF 时，页面上方有 **Read Aloud**（朗读）一栏。菜单 **Read Aloud** 里也有同样的三项（⇧⌘R 开始，⇧⌘P 暂停，⇧⌘. 停止）。PDF Reader 仍是暂定名。
 
-1. **Start** 用 Mac 自带的系统语音朗读当前文档（`AVSpeechSynthesizer`）。语音在本机合成。应用不会上传 PDF，也不需要登录云端语音服务。
-2. **Pause** 暂停。再次按 **Start** 从暂停处继续。
-3. **Stop** 停止。停止后不会继续出声。
+1. **Start** 开始一次新的朗读，使用 Mac 自带的系统语音（`AVSpeechSynthesizer`）。默认从当前页起，朗读这一页以及后面各页的可抽取文本。语音在本机合成。应用不会上传 PDF，也不需要登录云端语音服务。
+2. **Pause** 暂停。再次按 **Start** 从暂停处继续。从当前页起读的默认行为不会把这次暂停打乱，也不会从当前页重新开始。
+3. **Stop** 停止。停止后不会继续出声。下一次 **Start** 是新的开始，从当时显示的那一页读起。
 
-朗读使用 PDFKit 已经能读到的文本层（`PDFPage.string`、页面的属性字符串，以及页面裁剪框里的可选中文本），从第一页读到最后一页。不会做 OCR。
+朗读使用 PDFKit 已经能读到的文本层（`PDFPage.string`、页面的属性字符串，以及页面裁剪框里的可选中文本）。新的开始默认从当前页起读。不会做 OCR。当前页是第 1 页时，从文档开头朗读，并可以继续读后面的页。
 
-如果 PDF 没有可抽取文本（例如扫描件或纯图片），这一栏会显示 **Text could not be extracted from this PDF.**（无法提取文本）。此时不会出声。
+如果当前页以及之后的每一页都没有可抽取文本，这一栏会显示说明，并且不会出声。没有文本层的扫描件或其他 PDF 仍显示 **Text could not be extracted from this PDF.**（无法提取文本）。如果前面的页有可选中文本，但从当前页起没有，这一栏会以同样的样式显示 **Text could not be extracted from this page or later pages.**（这一页及之后的页面无法提取文本）。不会做 OCR，也不会把 PDF 发送到别处。
 
 朗读没有新增权限。App Sandbox 保持开启，原有的只读文件访问不变。没有网络权限。
