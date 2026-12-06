@@ -79,7 +79,7 @@ With a PDF already open in the reader, a **Read Aloud** bar sits above the page.
 2. **Pause** pauses speech. **Start** again resumes from that pause. The current-page default does not restart or replace that paused session.
 3. **Stop** stops speech. It does not continue. The next **Start** is a new start and begins at the page currently shown.
 
-Read-aloud uses the text layer PDFKit can already read (`PDFPage.string`, the page attributed string, and the selectable text in the page crop box). A new start reads from the current page onward. It does not run OCR. Starting while the current page is page 1 reads from the beginning of the document and can continue through the rest.
+Read-aloud uses the text layer PDFKit can already read (`PDFPage.string`, the page attributed string, and the selectable text in the page crop box). A new start reads from the current page onward. It does not run OCR. Starting while the current page is page 1 reads from the beginning of the document and can continue through the rest. While speech is playing, the reader turns to the page being spoken. Pause stays on the page where speech paused. Resume follows later pages. Stop ends automatic turning. A new start still begins at the page then shown and does not jump back to an earlier page.
 
 If the current page and every later page have no extractable text, the bar shows a message and nothing is spoken. A scan or other PDF with no text layer still shows **Text could not be extracted from this PDF.** If earlier pages have selectable text but the current page and the pages after it do not, the bar shows **Text could not be extracted from this page or later pages.** in the same style. OCR is not used, and the PDF is not sent anywhere.
 
@@ -166,7 +166,7 @@ App Sandbox 保持开启。不使用网络权限。显示大纲只读取已经�
 2. **Pause** 暂停。再次按 **Start** 从暂停处继续。从当前页起读的默认行为不会把这次暂停打乱，也不会从当前页重新开始。
 3. **Stop** 停止。停止后不会继续出声。下一次 **Start** 是新的开始，从当时显示的那一页读起。
 
-朗读使用 PDFKit 已经能读到的文本层（`PDFPage.string`、页面的属性字符串，以及页面裁剪框里的可选中文本）。新的开始默认从当前页起读。不会做 OCR。当前页是第 1 页时，从文档开头朗读，并可以继续读后面的页。
+朗读使用 PDFKit 已经能读到的文本层（`PDFPage.string`、页面的属性字符串，以及页面裁剪框里的可选中文本）。新的开始默认从当前页起读。不会做 OCR。当前页是第 1 页时，从文档开头朗读，并可以继续读后面的页。朗读进行中，阅读器会翻到正在朗读的那一页。暂停时页面留在暂停处。继续后会跟随后面的页。停止后不再自动翻页。新的开始仍从当时显示的那一页读起，不会为了跟上而跳回更早的页。
 
 如果当前页以及之后的每一页都没有可抽取文本，这一栏会显示说明，并且不会出声。没有文本层的扫描件或其他 PDF 仍显示 **Text could not be extracted from this PDF.**（无法提取文本）。如果前面的页有可选中文本，但从当前页起没有，这一栏会以同样的样式显示 **Text could not be extracted from this page or later pages.**（这一页及之后的页面无法提取文本）。不会做 OCR，也不会把 PDF 发送到别处。
 
