@@ -6,7 +6,7 @@ Repository: [Beastry/pdf-reader](https://github.com/Beastry/pdf-reader)
 
 Idea source: [Beastry/ideas#2](https://github.com/Beastry/ideas/issues/2)
 
-This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. Opening a document from the library again returns to the last page you were reading. That page is stored in the library on this Mac and is not written into the PDF. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. A library document can also have named page bookmarks. Those bookmarks are stored in the library on this Mac and are not written into the PDF. When the open PDF has an outline PDFKit can read, the app lists that outline and can jump to the page for an entry. The outline is read only: it is not edited, not written back, and not copied into the named page bookmarks. It does not annotate, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
+This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. Opening a document from the library again returns to the last page you were reading. That page is stored in the library on this Mac and is not written into the PDF. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. A library document can also have named page bookmarks. Those bookmarks are stored in the library on this Mac and are not written into the PDF. When the open PDF has an outline PDFKit can read, the app lists that outline and can jump to the page for an entry. The outline is read only: it is not edited, not written back, and not copied into the named page bookmarks. The reader can jump to a given page by number. It does not annotate, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
 
 The provisional bundle identifier is `app.beastry.pdfreader`. A license has not been chosen. In-app labels are English for now.
 
@@ -22,11 +22,27 @@ Requirements: a Mac with Xcode installed (macOS SDK included). The app's deploym
 ## Open a PDF and use the library
 
 1. In the app, choose **Open PDF…** (toolbar, the empty-library button, or **File → Open PDF…**, shortcut ⌘O).
-2. Choose one or more local PDF files. Each file that can be read is added to the library, and the first of those opens in the reader. Scroll to move through the pages, or use **Previous Page** and **Next Page** (⌘↑ and ⌘↓).
+2. Choose one or more local PDF files. Each file that can be read is added to the library, and the first of those opens in the reader. Scroll to move through the pages, or use **Previous Page** and **Next Page** (⌘↑ and ⌘↓). You can also jump to a given page by number. See **Go to a page**.
 3. Added files appear in the **Library** list. Select a row to open that document again, on the last page you were reading. Each document remembers its own page.
 4. Quit the app and launch it again. The library list is still there. Select a document to reopen it on that page. A document you have not paged through, including one just added, still opens on page 1.
 
 **Remove from Library** drops the entry from the list only. It does not delete the file on disk.
+
+### Go to a page
+
+PDF Reader is a provisional name.
+
+With a PDF open, the page bar shows **Page N of M**. Choose **Go to Page…** on that bar, click **Page N of M**, or choose **Go → Go to Page…** (⇧⌘G). Type a page number and choose **Go**.
+
+Page numbers start at 1 and match **Page N of M**. A confirmed page uses the same page change as **Previous Page**, **Next Page**, a page bookmark, and an outline entry, so the last page read is saved in the library on this Mac. The PDF file is not changed.
+
+Invalid input is rejected. The reader stays on the current page, and the panel shows a message:
+
+- Empty: enter a page number from 1 to the page count.
+- Letters, decimals, signs, or anything else that is not a whole number: enter a whole page number from 1 to the page count. Digits only.
+- 0, or a number past the last page: that page is outside this PDF. Enter a page from 1 to the page count.
+
+Spaces around a whole number are ignored (`4` and ` 4 ` are the same page). These entries do not crash the app.
 
 ### How the library is stored
 
@@ -93,7 +109,7 @@ No entitlement was added for speech. App Sandbox stays on, including the existin
 
 想法来源：[https://github.com/Beastry/ideas/issues/2](https://github.com/Beastry/ideas/issues/2)
 
-这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。从资料库再次打开一份文档时，会回到上次阅读的那一页。这一页记在这台 Mac 的资料库里，不会写进 PDF 文件。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。资料库中的文档还可以有带名称的页码书签。这些书签记在这台 Mac 的资料库里，不会写进 PDF 文件。如果打开的 PDF 带有 PDFKit 能读到的大纲，应用会列出这份大纲，并可以跳到某一条对应的页面。大纲只读：不会编辑、不会写回文件，也不会复制成带名称的页码书签。不会做标注、合并、拆分或编辑，也没有云同步或其他平台版本。
+这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。从资料库再次打开一份文档时，会回到上次阅读的那一页。这一页记在这台 Mac 的资料库里，不会写进 PDF 文件。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。资料库中的文档还可以有带名称的页码书签。这些书签记在这台 Mac 的资料库里，不会写进 PDF 文件。如果打开的 PDF 带有 PDFKit 能读到的大纲，应用会列出这份大纲，并可以跳到某一条对应的页面。大纲只读：不会编辑、不会写回文件，也不会复制成带名称的页码书签。阅读器可以按页码跳到指定页。不会做标注、合并、拆分或编辑，也没有云同步或其他平台版本。
 
 临时 Bundle ID：`app.beastry.pdfreader`。许可证尚未由维护者决定，本仓库没有添加许可证。窗口里的按钮目前是英文。
 
@@ -109,11 +125,27 @@ No entitlement was added for speech. App Sandbox stays on, including the existin
 ### 打开 PDF 并使用资料库
 
 1. 在应用里选择 **Open PDF…**（工具栏、资料库为空时的按钮，或菜单 **File → Open PDF…**，快捷键 ⌘O）。
-2. 选择一个或多个本地 PDF。能读开的文件会加入资料库，其中第一个会在阅读区打开。可以滚动阅读，也可以用 **Previous Page** 和 **Next Page**（⌘↑ 和 ⌘↓）翻页。
+2. 选择一个或多个本地 PDF。能读开的文件会加入资料库，其中第一个会在阅读区打开。可以滚动阅读，也可以用 **Previous Page** 和 **Next Page**（⌘↑ 和 ⌘↓）翻页。也可以按页码跳到指定页，见下文 **跳转到指定页**。
 3. 加入的文件会出现在 **Library** 列表中。点某一行会再次打开该文档，并回到上次阅读的那一页。每份文档各自记住自己的页码。
 4. 退出应用后重新打开。资料库列表还在。点选文档会从那一页再次打开。还没有翻过页的文档（包括刚加入的）仍然从第 1 页打开。
 
 **Remove from Library** 只从列表中移除记录，不会删除磁盘上的文件。
+
+### 跳转到指定页
+
+PDF Reader 仍是暂定名。
+
+PDF 已经打开时，页码栏显示 **Page N of M**。可以选择这一栏上的 **Go to Page…**，或点 **Page N of M**，也可以用菜单 **Go → Go to Page…**（⇧⌘G）。输入页码后选择 **Go**。
+
+页码从 1 开始，与 **Page N of M** 一致。确认后的跳转使用与 **Previous Page**、**Next Page**、页码书签和大纲条目相同的翻页路径，所以上次阅读的页码会记在这台 Mac 的资料库里。PDF 文件不会被修改。
+
+非法输入会被拒绝。阅读器留在当前页，面板上会给出说明：
+
+- 空白：请输入从 1 到总页数之间的页码。
+- 字母、小数、正负号，或其他不是整数的内容：请输入从 1 到总页数之间的整数页码，只使用数字。
+- 0，或超过最后一页的数字：这一页不在这份 PDF 里。请输入从 1 到总页数之间的页码。
+
+整数前后的空格会被忽略（`4` 和 ` 4 ` 是同一页）。这些输入不会让应用崩溃。
 
 ### 资料库如何保存
 

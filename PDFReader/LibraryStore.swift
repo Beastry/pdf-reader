@@ -143,6 +143,77 @@ private struct ResolvedBookmark {
     var isStale: Bool
 }
 
+/// A 1-based page the user typed. Invalid text is rejected and is never clamped
+/// onto the first or last page. Only `.jump` may be passed to `setVisiblePage`.
+private enum GoToPageDecision: Equatable {
+    case jump(zeroBasedIndex: Int)
+    case reject(message: String, reason: RejectionReason)
+
+    enum RejectionReason: String {
+        case noDocument = "no-document"
+        case empty = "empty"
+        case notAWholeNumber = "not-a-whole-number"
+        case outOfRange = "out-of-range"
+    }
+
+    static func decide(raw: String, pageCount: Int) -> GoToPageDecision {
+        guard pageCount > 0 else {
+            return .reject(
+                message: "Open a PDF before going to a page.",
+                reason: .noDocument
+            )
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return .reject(
+                message: "Enter a page number from 1 to \(pageCount).",
+                reason: .empty
+            )
+        }
+        switch parseDigits(trimmed) {
+        case .notWholeNumber:
+            return .reject(
+                message: "Enter a whole page number from 1 to \(pageCount). Use digits only.",
+                reason: .notAWholeNumber
+            )
+        case .doesNotFit:
+            return outOfRange(pageCount: pageCount)
+        case .value(let number):
+            guard number >= 1, number <= pageCount else {
+                return outOfRange(pageCount: pageCount)
+            }
+            // Page 1 in the `Page N of M` label is PDFKit index 0.
+            return .jump(zeroBasedIndex: number - 1)
+        }
+    }
+
+    private static func outOfRange(pageCount: Int) -> GoToPageDecision {
+        .reject(
+            message: "That page is outside this PDF. Enter a page from 1 to \(pageCount).",
+            reason: .outOfRange
+        )
+    }
+
+    /// ASCII digits only. Leading zeros are the same integer (`04` is page 4).
+    /// A digit string that does not fit in `Int` is out of range, not a crash.
+    private static func parseDigits(_ text: String) -> ParsedDigits {
+        guard !text.isEmpty else { return .notWholeNumber }
+        for scalar in text.unicodeScalars {
+            if scalar.value < 48 || scalar.value > 57 {
+                return .notWholeNumber
+            }
+        }
+        guard let value = Int(text) else { return .doesNotFit }
+        return .value(value)
+    }
+
+    private enum ParsedDigits {
+        case value(Int)
+        case notWholeNumber
+        case doesNotFit
+    }
+}
+
 /// Keeps a resolved bookmark's security scope alive while a PDF is on screen.
 private final class SecurityScopedAccess {
     let url: URL
@@ -177,6 +248,9 @@ final class LibraryStore {
     private(set) var errorMessage: String?
     /// Zero-based page shown for `activePDF`. Page 1 is 0.
     private(set) var pageIndex: Int = 0
+    /// Bumped when the Go menu asks the reader to show Go to Page.
+    /// Not written to library.json.
+    private(set) var goToPagePrompt = 0
 
     /// When false, page changes are not written to library.json.
     /// Opening, closing, and a failed bookmark resolve leave saved pages untouched.
@@ -316,6 +390,36 @@ final class LibraryStore {
     func goToNextPage() {
         guard canGoNext else { return }
         setVisiblePage(pageIndex + 1)
+    }
+
+    /// Asks the open reader to show Go to Page. Ignored when no PDF is open.
+    func requestGoToPage() {
+        guard pageCount > 0 else { return }
+        goToPagePrompt += 1
+    }
+
+    /// Jumps to a 1-based page number matching the `Page N of M` label.
+    /// Whitespace around a whole number is ignored. An empty value, anything that
+    /// is not digits, and a number outside 1...page count are rejected: the visible
+    /// page stays unchanged, and nothing is clamped to the first or last page.
+    /// A valid page calls `setVisiblePage`, the same path as Previous Page, Next Page,
+    /// a page bookmark, an outline jump, and read-aloud page follow, so the last-read
+    /// page is written to `library.json`. The PDF file is not modified.
+    /// Returns nil when the jump is accepted, or a message to show when it is rejected.
+    func goToDisplayedPage(_ raw: String) -> String? {
+        switch GoToPageDecision.decide(raw: raw, pageCount: pageCount) {
+        case .jump(let index):
+            guard activePDF != nil else {
+                print("PDF Reader: go-to-page rejected (no-document)")
+                return "Open a PDF before going to a page."
+            }
+            setVisiblePage(index)
+            print("PDF Reader: go-to-page \(index + 1) of \(pageCount)")
+            return nil
+        case .reject(let message, let reason):
+            print("PDF Reader: go-to-page rejected (\(reason.rawValue))")
+            return message
+        }
     }
 
     /// Named page bookmarks for the open library document, ordered by page.

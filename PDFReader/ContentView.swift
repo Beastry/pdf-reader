@@ -10,8 +10,48 @@ struct ContentView: View {
     @State private var bookmarkDraftPageIndex = 0
     @State private var bookmarkDraftDocumentID: LibraryEntry.ID?
     @FocusState private var bookmarkTitleFieldFocused: Bool
+    @State private var isGoingToPage = false
+    @State private var goToPageDraft = ""
+    @State private var goToPageMessage: String?
+    /// Draft that produced `goToPageMessage`. Editing away from it hides the message.
+    @State private var goToPageRejectedDraft: String?
+    @FocusState private var goToPageFieldFocused: Bool
 
     var body: some View {
+        readerShell
+            .onChange(of: activeDocumentIdentity, initial: true) { _, identity in
+                readAloud.use(
+                    document: library.activePDF,
+                    title: library.activeTitle,
+                    pageIndex: library.pageIndex
+                )
+                if identity == nil {
+                    outlineMemory.clear()
+                    isGoingToPage = false
+                }
+            }
+            .onChange(of: library.pageIndex) { _, index in
+                readAloud.noteVisiblePage(index)
+            }
+            .onChange(of: readAloud.spokenPage) { _, spoken in
+                // Same page change as Previous/Next, bookmarks, and the outline.
+                // Nil means follow has stopped, so the visible page stays put.
+                // A request for a document that is no longer open is ignored.
+                guard let spoken,
+                      let pdf = library.activePDF,
+                      ObjectIdentifier(pdf) == spoken.documentID else { return }
+                library.showReadAloudPage(spoken.pageIndex, in: pdf)
+            }
+            .onChange(of: library.selectedID) { _, _ in
+                isAddingBookmark = false
+                isGoingToPage = false
+            }
+            .onChange(of: library.goToPagePrompt) { _, _ in
+                beginGoToPage()
+            }
+    }
+
+    private var readerShell: some View {
         NavigationSplitView {
             libraryList
         } detail: {
@@ -19,53 +59,9 @@ struct ContentView: View {
         }
         .frame(minWidth: 1200, minHeight: 520)
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    library.openPDFsFromPanel()
-                } label: {
-                    Label("Open PDF…", systemImage: "folder")
-                }
-                .help("Open a PDF and add it to the library")
-            }
-            ToolbarItemGroup(placement: .automatic) {
-                Button {
-                    library.goToPreviousPage()
-                } label: {
-                    Label("Previous Page", systemImage: "chevron.up")
-                }
-                .disabled(!library.canGoPrevious)
-                .keyboardShortcut(.upArrow, modifiers: .command)
-                .help("Previous page")
-
-                Button {
-                    library.goToNextPage()
-                } label: {
-                    Label("Next Page", systemImage: "chevron.down")
-                }
-                .disabled(!library.canGoNext)
-                .keyboardShortcut(.downArrow, modifiers: .command)
-                .help("Next page")
-
-                Button(role: .destructive) {
-                    pendingRemoval = library.selectedID
-                } label: {
-                    Label("Remove from Library", systemImage: "trash")
-                }
-                .disabled(library.selectedID == nil)
-                .help("Remove the selected document from the library. The file on disk is not deleted.")
-            }
+            readerToolbar
         }
-        .alert(
-            "PDF Reader",
-            isPresented: Binding(
-                get: { library.errorMessage != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        library.clearError()
-                    }
-                }
-            )
-        ) {
+        .alert("PDF Reader", isPresented: errorAlertPresented) {
             Button("OK", role: .cancel) {
                 library.clearError()
             }
@@ -74,14 +70,7 @@ struct ContentView: View {
         }
         .confirmationDialog(
             "Remove from Library?",
-            isPresented: Binding(
-                get: { pendingRemoval != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        pendingRemoval = nil
-                    }
-                }
-            ),
+            isPresented: removalDialogPresented,
             titleVisibility: .visible
         ) {
             Button("Remove", role: .destructive) {
@@ -101,31 +90,67 @@ struct ContentView: View {
                 pendingRemoval = id
             }
         }
-        .onChange(of: activeDocumentIdentity, initial: true) { _, identity in
-            readAloud.use(
-                document: library.activePDF,
-                title: library.activeTitle,
-                pageIndex: library.pageIndex
-            )
-            if identity == nil {
-                outlineMemory.clear()
+    }
+
+    @ToolbarContentBuilder
+    private var readerToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                library.openPDFsFromPanel()
+            } label: {
+                Label("Open PDF…", systemImage: "folder")
             }
+            .help("Open a PDF and add it to the library")
         }
-        .onChange(of: library.pageIndex) { _, index in
-            readAloud.noteVisiblePage(index)
+        ToolbarItemGroup(placement: .automatic) {
+            Button {
+                library.goToPreviousPage()
+            } label: {
+                Label("Previous Page", systemImage: "chevron.up")
+            }
+            .disabled(!library.canGoPrevious)
+            .keyboardShortcut(.upArrow, modifiers: .command)
+            .help("Previous page")
+
+            Button {
+                library.goToNextPage()
+            } label: {
+                Label("Next Page", systemImage: "chevron.down")
+            }
+            .disabled(!library.canGoNext)
+            .keyboardShortcut(.downArrow, modifiers: .command)
+            .help("Next page")
+
+            Button(role: .destructive) {
+                pendingRemoval = library.selectedID
+            } label: {
+                Label("Remove from Library", systemImage: "trash")
+            }
+            .disabled(library.selectedID == nil)
+            .help("Remove the selected document from the library. The file on disk is not deleted.")
         }
-        .onChange(of: readAloud.spokenPage) { _, spoken in
-            // Same page change as Previous/Next, bookmarks, and the outline.
-            // Nil means follow has stopped, so the visible page stays put.
-            // A request for a document that is no longer open is ignored.
-            guard let spoken,
-                  let pdf = library.activePDF,
-                  ObjectIdentifier(pdf) == spoken.documentID else { return }
-            library.showReadAloudPage(spoken.pageIndex, in: pdf)
-        }
-        .onChange(of: library.selectedID) { _, _ in
-            isAddingBookmark = false
-        }
+    }
+
+    private var errorAlertPresented: Binding<Bool> {
+        Binding(
+            get: { library.errorMessage != nil },
+            set: { isPresented in
+                if !isPresented {
+                    library.clearError()
+                }
+            }
+        )
+    }
+
+    private var removalDialogPresented: Binding<Bool> {
+        Binding(
+            get: { pendingRemoval != nil },
+            set: { isPresented in
+                if !isPresented {
+                    pendingRemoval = nil
+                }
+            }
+        )
     }
 
     private var libraryList: some View {
@@ -449,6 +474,7 @@ struct ContentView: View {
 
     private func beginAddBookmark() {
         guard let id = library.selectedID, library.pageCount > 0 else { return }
+        isGoingToPage = false
         bookmarkDraftDocumentID = id
         bookmarkDraftPageIndex = library.pageIndex
         bookmarkTitleDraft = "\(library.pageIndex + 1)"
@@ -462,13 +488,100 @@ struct ContentView: View {
     }
 
     private func pageBar(pageCount: Int) -> some View {
-        Text("Page \(library.pageIndex + 1) of \(pageCount)")
-            .font(.callout)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(.bar)
+        HStack(spacing: 8) {
+            Spacer(minLength: 8)
+            Button {
+                beginGoToPage()
+            } label: {
+                Text("Page \(library.pageIndex + 1) of \(pageCount)")
+                    .font(.callout)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Go to Page…")
+            .accessibilityLabel("Page \(library.pageIndex + 1) of \(pageCount)")
+            .accessibilityHint("Go to a page by number")
+            Spacer(minLength: 8)
+            Button("Go to Page…") {
+                beginGoToPage()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("Enter a page number from 1 to \(pageCount)")
+            .popover(isPresented: $isGoingToPage, arrowEdge: .top) {
+                goToPagePopover(pageCount: pageCount)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    private func goToPagePopover(pageCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Go to Page")
+                .font(.headline)
+            TextField("Page number", text: $goToPageDraft)
+                .textFieldStyle(.roundedBorder)
+                .focused($goToPageFieldFocused)
+                .onSubmit { commitGoToPage() }
+            Text("Enter a page from 1 to \(pageCount). Page 1 is the first page.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let goToPageMessage, goToPageDraft == goToPageRejectedDraft {
+                Text(goToPageMessage)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(goToPageMessage)
+            }
+            Text("The PDF file is not changed.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    isGoingToPage = false
+                }
+                Button("Go") {
+                    commitGoToPage()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
+        .onAppear {
+            goToPageFieldFocused = true
+        }
+    }
+
+    private func beginGoToPage() {
+        guard library.pageCount > 0 else { return }
+        isAddingBookmark = false
+        if isGoingToPage {
+            goToPageFieldFocused = true
+            return
+        }
+        goToPageDraft = ""
+        goToPageMessage = nil
+        goToPageRejectedDraft = nil
+        isGoingToPage = true
+    }
+
+    private func commitGoToPage() {
+        guard isGoingToPage else { return }
+        if let message = library.goToDisplayedPage(goToPageDraft) {
+            goToPageRejectedDraft = goToPageDraft
+            goToPageMessage = message
+            goToPageFieldFocused = true
+            return
+        }
+        isGoingToPage = false
     }
 
     private var selection: Binding<LibraryEntry.ID?> {
