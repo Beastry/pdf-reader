@@ -248,6 +248,9 @@ final class LibraryStore {
     private(set) var errorMessage: String?
     /// Zero-based page shown for `activePDF`. Page 1 is 0.
     private(set) var pageIndex: Int = 0
+    /// Bumped when the Go menu asks the reader to show Go to Page.
+    /// Not written to library.json.
+    private(set) var goToPagePrompt = 0
 
     /// When false, page changes are not written to library.json.
     /// Opening, closing, and a failed bookmark resolve leave saved pages untouched.
@@ -387,6 +390,12 @@ final class LibraryStore {
     func goToNextPage() {
         guard canGoNext else { return }
         setVisiblePage(pageIndex + 1)
+    }
+
+    /// Asks the open reader to show Go to Page. Ignored when no PDF is open.
+    func requestGoToPage() {
+        guard pageCount > 0 else { return }
+        goToPagePrompt += 1
     }
 
     /// Jumps to a 1-based page number matching the `Page N of M` label.

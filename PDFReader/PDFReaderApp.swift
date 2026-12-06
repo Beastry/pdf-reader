@@ -17,6 +17,13 @@ struct PDFReaderApp: App {
                 }
                 .keyboardShortcut("o", modifiers: .command)
             }
+            CommandMenu("Go") {
+                Button("Go to Page…") {
+                    library.requestGoToPage()
+                }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(library.pageCount < 1)
+            }
             CommandMenu("Read Aloud") {
                 Button("Start") {
                     readAloud.start()

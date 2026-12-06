@@ -18,60 +18,48 @@ struct ContentView: View {
     @FocusState private var goToPageFieldFocused: Bool
 
     var body: some View {
+        readerShell
+            .onChange(of: activeDocumentIdentity, initial: true) { _, identity in
+                readAloud.use(
+                    document: library.activePDF,
+                    title: library.activeTitle,
+                    pageIndex: library.pageIndex
+                )
+                if identity == nil {
+                    outlineMemory.clear()
+                    isGoingToPage = false
+                }
+            }
+            .onChange(of: library.pageIndex) { _, index in
+                readAloud.noteVisiblePage(index)
+            }
+            .onChange(of: readAloud.spokenPage) { _, spoken in
+                // Same page change as Previous/Next, bookmarks, and the outline.
+                // Nil means follow has stopped, so the visible page stays put.
+                // A request for a document that is no longer open is ignored.
+                guard let spoken,
+                      let pdf = library.activePDF,
+                      ObjectIdentifier(pdf) == spoken.documentID else { return }
+                library.showReadAloudPage(spoken.pageIndex, in: pdf)
+            }
+            .onChange(of: library.selectedID) { _, _ in
+                isAddingBookmark = false
+                isGoingToPage = false
+            }
+            .onChange(of: library.goToPagePrompt) { _, _ in
+                beginGoToPage()
+            }
+    }
+
+    private var readerShell: some View {
         NavigationSplitView {
             libraryList
         } detail: {
             reader
         }
         .frame(minWidth: 1200, minHeight: 520)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    library.openPDFsFromPanel()
-                } label: {
-                    Label("Open PDF…", systemImage: "folder")
-                }
-                .help("Open a PDF and add it to the library")
-            }
-            ToolbarItemGroup(placement: .automatic) {
-                Button {
-                    library.goToPreviousPage()
-                } label: {
-                    Label("Previous Page", systemImage: "chevron.up")
-                }
-                .disabled(!library.canGoPrevious)
-                .keyboardShortcut(.upArrow, modifiers: .command)
-                .help("Previous page")
-
-                Button {
-                    library.goToNextPage()
-                } label: {
-                    Label("Next Page", systemImage: "chevron.down")
-                }
-                .disabled(!library.canGoNext)
-                .keyboardShortcut(.downArrow, modifiers: .command)
-                .help("Next page")
-
-                Button(role: .destructive) {
-                    pendingRemoval = library.selectedID
-                } label: {
-                    Label("Remove from Library", systemImage: "trash")
-                }
-                .disabled(library.selectedID == nil)
-                .help("Remove the selected document from the library. The file on disk is not deleted.")
-            }
-        }
-        .alert(
-            "PDF Reader",
-            isPresented: Binding(
-                get: { library.errorMessage != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        library.clearError()
-                    }
-                }
-            )
-        ) {
+        .toolbar(content: readerToolbar)
+        .alert("PDF Reader", isPresented: errorAlertPresented) {
             Button("OK", role: .cancel) {
                 library.clearError()
             }
@@ -80,14 +68,7 @@ struct ContentView: View {
         }
         .confirmationDialog(
             "Remove from Library?",
-            isPresented: Binding(
-                get: { pendingRemoval != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        pendingRemoval = nil
-                    }
-                }
-            ),
+            isPresented: removalDialogPresented,
             titleVisibility: .visible
         ) {
             Button("Remove", role: .destructive) {
@@ -107,42 +88,67 @@ struct ContentView: View {
                 pendingRemoval = id
             }
         }
-        .onChange(of: activeDocumentIdentity, initial: true) { _, identity in
-            readAloud.use(
-                document: library.activePDF,
-                title: library.activeTitle,
-                pageIndex: library.pageIndex
-            )
-            if identity == nil {
-                outlineMemory.clear()
-                isGoingToPage = false
+    }
+
+    @ToolbarContentBuilder
+    private var readerToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                library.openPDFsFromPanel()
+            } label: {
+                Label("Open PDF…", systemImage: "folder")
             }
+            .help("Open a PDF and add it to the library")
         }
-        .onChange(of: library.pageIndex) { _, index in
-            readAloud.noteVisiblePage(index)
+        ToolbarItemGroup(placement: .automatic) {
+            Button {
+                library.goToPreviousPage()
+            } label: {
+                Label("Previous Page", systemImage: "chevron.up")
+            }
+            .disabled(!library.canGoPrevious)
+            .keyboardShortcut(.upArrow, modifiers: .command)
+            .help("Previous page")
+
+            Button {
+                library.goToNextPage()
+            } label: {
+                Label("Next Page", systemImage: "chevron.down")
+            }
+            .disabled(!library.canGoNext)
+            .keyboardShortcut(.downArrow, modifiers: .command)
+            .help("Next page")
+
+            Button(role: .destructive) {
+                pendingRemoval = library.selectedID
+            } label: {
+                Label("Remove from Library", systemImage: "trash")
+            }
+            .disabled(library.selectedID == nil)
+            .help("Remove the selected document from the library. The file on disk is not deleted.")
         }
-        .onChange(of: readAloud.spokenPage) { _, spoken in
-            // Same page change as Previous/Next, bookmarks, and the outline.
-            // Nil means follow has stopped, so the visible page stays put.
-            // A request for a document that is no longer open is ignored.
-            guard let spoken,
-                  let pdf = library.activePDF,
-                  ObjectIdentifier(pdf) == spoken.documentID else { return }
-            library.showReadAloudPage(spoken.pageIndex, in: pdf)
-        }
-        .onChange(of: library.selectedID) { _, _ in
-            isAddingBookmark = false
-            isGoingToPage = false
-        }
-        .commands {
-            CommandMenu("Go") {
-                Button("Go to Page…") {
-                    beginGoToPage()
+    }
+
+    private var errorAlertPresented: Binding<Bool> {
+        Binding(
+            get: { library.errorMessage != nil },
+            set: { isPresented in
+                if !isPresented {
+                    library.clearError()
                 }
-                .keyboardShortcut("g", modifiers: [.command, .shift])
-                .disabled(library.pageCount < 1)
             }
-        }
+        )
+    }
+
+    private var removalDialogPresented: Binding<Bool> {
+        Binding(
+            get: { pendingRemoval != nil },
+            set: { isPresented in
+                if !isPresented {
+                    pendingRemoval = nil
+                }
+            }
+        )
     }
 
     private var libraryList: some View {
