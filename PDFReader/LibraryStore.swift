@@ -368,6 +368,17 @@ final class LibraryStore {
         setVisiblePage(bookmark.pageIndex)
     }
 
+    /// Jumps to a page from `document`'s outline.
+    /// Ignored when `document` is no longer the open PDF, so one file's outline
+    /// cannot change another file's last-read page. Does not read or write
+    /// `pageBookmarks`, and does not modify the PDF. The page goes through
+    /// `setVisiblePage`, the same path as Previous Page, Next Page, and a
+    /// page-bookmark jump, so the last-read page updates.
+    func showOutlinePage(_ index: Int, in document: PDFDocument) {
+        guard document === activePDF else { return }
+        setVisiblePage(index)
+    }
+
     /// Records a page the reader is actually showing for `document`.
     /// A callback from a PDF that is no longer on screen is ignored, so one
     /// document cannot overwrite another document's saved page.

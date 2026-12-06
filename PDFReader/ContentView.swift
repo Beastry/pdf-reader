@@ -4,6 +4,7 @@ struct ContentView: View {
     @Bindable var library: LibraryStore
     var readAloud: ReadAloudController
     @State private var pendingRemoval: LibraryEntry.ID?
+    @State private var outlineMemory = OutlineMemory()
     @State private var isAddingBookmark = false
     @State private var bookmarkTitleDraft = ""
     @State private var bookmarkDraftPageIndex = 0
@@ -16,7 +17,7 @@ struct ContentView: View {
         } detail: {
             reader
         }
-        .frame(minWidth: 980, minHeight: 520)
+        .frame(minWidth: 1200, minHeight: 520)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -100,8 +101,11 @@ struct ContentView: View {
                 pendingRemoval = id
             }
         }
-        .onChange(of: activeDocumentIdentity, initial: true) { _, _ in
+        .onChange(of: activeDocumentIdentity, initial: true) { _, identity in
             readAloud.use(document: library.activePDF, title: library.activeTitle)
+            if identity == nil {
+                outlineMemory.clear()
+            }
         }
         .onChange(of: library.selectedID) { _, _ in
             isAddingBookmark = false
@@ -157,6 +161,15 @@ struct ContentView: View {
                     readAloudBar
                     if pdf.pageCount > 0 {
                         HStack(spacing: 0) {
+                            // The PDF's own outline. Not the library page-bookmark list.
+                            OutlinePanel(
+                                document: pdf,
+                                nodes: outlineMemory.nodes(in: pdf),
+                                currentPageIndex: library.pageIndex,
+                                onJump: { library.showOutlinePage($0, in: pdf) }
+                            )
+                            .id(ObjectIdentifier(pdf))
+                            Divider()
                             VStack(spacing: 0) {
                                 pageBar(pageCount: pdf.pageCount)
                                 PDFKitView(
