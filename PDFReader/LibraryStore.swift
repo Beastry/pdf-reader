@@ -5,11 +5,53 @@ import PDFKit
 import UniformTypeIdentifiers
 
 /// One library row. `bookmarkData` is an app-scoped security-scoped bookmark, not a path.
+/// `lastPageIndex` is the zero-based page last shown in the reader. It is stored only in
+/// `library.json` and is never written into the PDF. Nil means this document still opens on page 1.
 struct LibraryEntry: Identifiable, Codable, Equatable {
     var id: UUID
     var displayName: String
     var bookmarkData: Data
     var addedAt: Date
+    var lastPageIndex: Int?
+
+    init(id: UUID, displayName: String, bookmarkData: Data, addedAt: Date, lastPageIndex: Int? = nil) {
+        self.id = id
+        self.displayName = displayName
+        self.bookmarkData = bookmarkData
+        self.addedAt = addedAt
+        self.lastPageIndex = lastPageIndex
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case displayName
+        case bookmarkData
+        case addedAt
+        case lastPageIndex
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        displayName = try container.decode(String.self, forKey: .displayName)
+        bookmarkData = try container.decode(Data.self, forKey: .bookmarkData)
+        addedAt = try container.decode(Date.self, forKey: .addedAt)
+        // Older library.json files have no page field. A bad value must not fail the whole file.
+        if container.contains(.lastPageIndex) {
+            lastPageIndex = try? container.decode(Int.self, forKey: .lastPageIndex)
+        } else {
+            lastPageIndex = nil
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(displayName, forKey: .displayName)
+        try container.encode(bookmarkData, forKey: .bookmarkData)
+        try container.encode(addedAt, forKey: .addedAt)
+        try container.encodeIfPresent(lastPageIndex, forKey: .lastPageIndex)
+    }
 }
 
 private struct LibraryFile: Codable {
@@ -58,7 +100,15 @@ final class LibraryStore {
     private(set) var activePDF: PDFDocument?
     private(set) var activeTitle: String?
     private(set) var errorMessage: String?
-    var pageIndex: Int = 0
+    /// Zero-based page shown for `activePDF`. Page 1 is 0.
+    private(set) var pageIndex: Int = 0
+
+    /// When false, page changes are not written to library.json.
+    /// Opening, closing, and a failed bookmark resolve leave saved pages untouched.
+    private var acceptsPagePersistence = false
+    /// True after the reader moves off the page this document opened on.
+    /// Closing without that move does not rewrite the stored page.
+    private var visiblePageDirty = false
 
     private let fileManager = FileManager.default
     private var activeAccess: SecurityScopedAccess?
@@ -80,6 +130,13 @@ final class LibraryStore {
 
     var pageCount: Int {
         activePDF?.pageCount ?? 0
+    }
+
+    /// Page to show for a stored index. Missing history opens on page 1.
+    /// An index past the end opens on the last page. An empty PDF stays at 0.
+    private static func restoredPageIndex(stored: Int?, pageCount: Int) -> Int {
+        guard pageCount > 0 else { return 0 }
+        return min(max(stored ?? 0, 0), pageCount - 1)
     }
 
     var canGoPrevious: Bool {
@@ -153,6 +210,9 @@ final class LibraryStore {
         if !force, id == selectedID, activePDF != nil {
             return
         }
+        // Flush the outgoing document before `selectedID` changes, so its page
+        // cannot be written onto the document we are about to open.
+        persistVisiblePage()
         selectedID = id
         closeActive()
         guard let id else { return }
@@ -175,12 +235,20 @@ final class LibraryStore {
 
     func goToPreviousPage() {
         guard canGoPrevious else { return }
-        pageIndex -= 1
+        setVisiblePage(pageIndex - 1)
     }
 
     func goToNextPage() {
         guard canGoNext else { return }
-        pageIndex += 1
+        setVisiblePage(pageIndex + 1)
+    }
+
+    /// Records a page the reader is actually showing for `document`.
+    /// A callback from a PDF that is no longer on screen is ignored, so one
+    /// document cannot overwrite another document's saved page.
+    func noteVisiblePage(_ index: Int, in document: PDFDocument) {
+        guard acceptsPagePersistence, document === activePDF else { return }
+        setVisiblePage(index)
     }
 
     private enum Intake {
@@ -285,10 +353,14 @@ final class LibraryStore {
                 save()
             }
 
-            pageIndex = 0
+            // Restore from library metadata only. Nothing here writes the PDF.
+            acceptsPagePersistence = false
+            visiblePageDirty = false
+            pageIndex = Self.restoredPageIndex(stored: documents[index].lastPageIndex, pageCount: pdf.pageCount)
             activeAccess = access
             activePDF = pdf
             activeTitle = documents[index].displayName
+            acceptsPagePersistence = true
             print("PDF Reader: opened \(documents[index].displayName) pages=\(pdf.pageCount)")
         } catch {
             print("PDF Reader: failed to open \(entry.displayName): \(error)")
@@ -328,7 +400,30 @@ final class LibraryStore {
         return message
     }
 
+    private func setVisiblePage(_ index: Int) {
+        guard activePDF != nil else { return }
+        let next = Self.restoredPageIndex(stored: index, pageCount: pageCount)
+        guard next != pageIndex else { return }
+        pageIndex = next
+        visiblePageDirty = true
+        persistVisiblePage()
+    }
+
+    /// Writes `pageIndex` onto the selected library row only.
+    /// The PDF file is not modified. Other rows are not modified.
+    private func persistVisiblePage() {
+        guard acceptsPagePersistence, visiblePageDirty, activePDF != nil, let id = selectedID else { return }
+        guard pageCount > 0 else { return }
+        guard let entryIndex = documents.firstIndex(where: { $0.id == id }) else { return }
+        let index = Self.restoredPageIndex(stored: pageIndex, pageCount: pageCount)
+        guard documents[entryIndex].lastPageIndex != index else { return }
+        documents[entryIndex].lastPageIndex = index
+        save()
+    }
+
     private func closeActive() {
+        acceptsPagePersistence = false
+        visiblePageDirty = false
         activePDF = nil
         activeTitle = nil
         pageIndex = 0

@@ -6,7 +6,7 @@ Repository: [Beastry/pdf-reader](https://github.com/Beastry/pdf-reader)
 
 Idea source: [Beastry/ideas#2](https://github.com/Beastry/ideas/issues/2)
 
-This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. It does not annotate, bookmark inside the PDF, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
+This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. Opening a document from the library again returns to the last page you were reading. That page is stored in the library on this Mac and is not written into the PDF. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. It does not annotate, bookmark inside the PDF, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
 
 The provisional bundle identifier is `app.beastry.pdfreader`. A license has not been chosen. In-app labels are English for now.
 
@@ -23,8 +23,8 @@ Requirements: a Mac with Xcode installed (macOS SDK included). The app's deploym
 
 1. In the app, choose **Open PDF…** (toolbar, the empty-library button, or **File → Open PDF…**, shortcut ⌘O).
 2. Choose one or more local PDF files. Each file that can be read is added to the library, and the first of those opens in the reader. Scroll to move through the pages, or use **Previous Page** and **Next Page** (⌘↑ and ⌘↓).
-3. Added files appear in the **Library** list. Select a row to open that document again.
-4. Quit the app and launch it again. The library list is still there. Select a document to reopen it.
+3. Added files appear in the **Library** list. Select a row to open that document again, on the last page you were reading. Each document remembers its own page.
+4. Quit the app and launch it again. The library list is still there. Select a document to reopen it on that page. A document you have not paged through, including one just added, still opens on page 1.
 
 **Remove from Library** drops the entry from the list only. It does not delete the file on disk.
 
@@ -35,11 +35,11 @@ App Sandbox stays on. Two entitlements make user-selected files work across laun
 - `com.apple.security.files.user-selected.read-only` — read files chosen in the open panel.
 - `com.apple.security.files.bookmarks.app-scope` — create and resolve app-scoped security-scoped bookmarks.
 
-Choosing a PDF creates a read-only security-scoped bookmark. The library metadata (display name, bookmark data, and the date added) is written to `library.json` inside the sandbox container:
+Choosing a PDF creates a read-only security-scoped bookmark. The library metadata (display name, bookmark data, the date added, and the last page read) is written to `library.json` inside the sandbox container:
 
 `~/Library/Containers/app.beastry.pdfreader/Data/Library/Application Support/app.beastry.pdfreader/library.json`
 
-The PDF itself is not copied into the app. After a restart, choosing a library row resolves that bookmark and calls `startAccessingSecurityScopedResource()` so the original file can be read again. If the file was moved, the bookmark can still resolve. If it cannot, the app reports the error and the row can be removed. If macOS marks a bookmark stale, the app renews it on the next successful open.
+The PDF itself is not copied into the app, and its bytes are not modified. The last page is stored only in `library.json`. After a restart, choosing a library row resolves that bookmark and calls `startAccessingSecurityScopedResource()` so the original file can be read again. If the file was moved, the bookmark can still resolve. If it cannot, the app reports the error and the row can be removed. Other library rows are left as they are. If macOS marks a bookmark stale, the app renews it on the next successful open.
 
 ## Read a PDF aloud
 
@@ -63,7 +63,7 @@ No entitlement was added for speech. App Sandbox stays on, including the existin
 
 想法来源：[https://github.com/Beastry/ideas/issues/2](https://github.com/Beastry/ideas/issues/2)
 
-这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。没有 PDF 内标注或书签、合并、拆分或编辑，也没有云同步或其他平台版本。
+这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。从资料库再次打开一份文档时，会回到上次阅读的那一页。这一页记在这台 Mac 的资料库里，不会写进 PDF 文件。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。没有 PDF 内标注或书签、合并、拆分或编辑，也没有云同步或其他平台版本。
 
 临时 Bundle ID：`app.beastry.pdfreader`。许可证尚未由维护者决定，本仓库没有添加许可证。窗口里的按钮目前是英文。
 
@@ -80,8 +80,8 @@ No entitlement was added for speech. App Sandbox stays on, including the existin
 
 1. 在应用里选择 **Open PDF…**（工具栏、资料库为空时的按钮，或菜单 **File → Open PDF…**，快捷键 ⌘O）。
 2. 选择一个或多个本地 PDF。能读开的文件会加入资料库，其中第一个会在阅读区打开。可以滚动阅读，也可以用 **Previous Page** 和 **Next Page**（⌘↑ 和 ⌘↓）翻页。
-3. 加入的文件会出现在 **Library** 列表中。点某一行可以再次打开该文档。
-4. 退出应用后重新打开。资料库列表还在。点选文档即可再次打开。
+3. 加入的文件会出现在 **Library** 列表中。点某一行会再次打开该文档，并回到上次阅读的那一页。每份文档各自记住自己的页码。
+4. 退出应用后重新打开。资料库列表还在。点选文档会从那一页再次打开。还没有翻过页的文档（包括刚加入的）仍然从第 1 页打开。
 
 **Remove from Library** 只从列表中移除记录，不会删除磁盘上的文件。
 
@@ -92,11 +92,11 @@ App Sandbox 保持开启。这两个权限让用户选中的文件在下次启�
 - `com.apple.security.files.user-selected.read-only`：读取在打开面板里选中的文件。
 - `com.apple.security.files.bookmarks.app-scope`：创建并解析 app 范围的安全范围书签。
 
-选择 PDF 时会生成只读的安全范围书签。资料库元数据（显示名、书签数据、加入日期）写在沙盒容器内的 `library.json`：
+选择 PDF 时会生成只读的安全范围书签。资料库元数据（显示名、书签数据、加入日期，以及上次阅读的页码）写在沙盒容器内的 `library.json`：
 
 `~/Library/Containers/app.beastry.pdfreader/Data/Library/Application Support/app.beastry.pdfreader/library.json`
 
-PDF 本身不会被复制进应用。重启之后，点选资料库中的一行会解析该书签并调用 `startAccessingSecurityScopedResource()`，从而再次读取原来的文件。文件被移动时，书签仍可能解析成功。如果解析失败，应用会提示错误，该行可以移除。如果系统把书签标为过期，下次成功打开时会更新书签。
+PDF 本身不会被复制进应用，文件字节也不会被修改。上次阅读的页码只写在 `library.json` 里。重启之后，点选资料库中的一行会解析该书签并调用 `startAccessingSecurityScopedResource()`，从而再次读取原来的文件。文件被移动时，书签仍可能解析成功。如果解析失败，应用会提示错误，该行可以移除，其他资料库记录保持不变。如果系统把书签标为过期，下次成功打开时会更新书签。
 
 ### 朗读已打开的 PDF
 
