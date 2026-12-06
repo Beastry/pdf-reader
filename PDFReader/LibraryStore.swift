@@ -4,22 +4,85 @@ import Observation
 import PDFKit
 import UniformTypeIdentifiers
 
+/// A named page in one library document. Stored only in `library.json`.
+/// This is not an app-scoped security-scoped file bookmark, and it is not a PDF outline item.
+struct PageBookmark: Identifiable, Codable, Equatable {
+    var id: UUID
+    var title: String
+    /// Zero-based page. Page 1 is 0. Never written into the PDF.
+    var pageIndex: Int
+    var createdAt: Date
+}
+
+private enum PageBookmarkTitle {
+    static let maxLength = 80
+
+    /// Empty text becomes the 1-based page number. Extra whitespace is collapsed.
+    static func normalized(_ raw: String, pageIndex: Int) -> String {
+        let collapsed = raw
+            .split { $0.isWhitespace }
+            .joined(separator: " ")
+        let resolved = collapsed.isEmpty ? "\(pageIndex + 1)" : collapsed
+        return String(resolved.prefix(maxLength))
+    }
+}
+
+/// One page bookmark, decoded so a bad element does not fail the rest of `library.json`.
+private struct LossyPageBookmark: Decodable {
+    var bookmark: PageBookmark?
+
+    init(from decoder: Decoder) throws {
+        bookmark = Self.make(from: decoder)
+    }
+
+    private static func make(from decoder: Decoder) -> PageBookmark? {
+        guard let container = try? decoder.container(keyedBy: CodingKeys.self) else { return nil }
+        guard let id = try? container.decode(UUID.self, forKey: .id) else { return nil }
+        guard let pageIndex = try? container.decode(Int.self, forKey: .pageIndex), pageIndex >= 0 else { return nil }
+        let rawTitle = (try? container.decode(String.self, forKey: .title)) ?? ""
+        let createdAt = (try? container.decode(Date.self, forKey: .createdAt)) ?? .distantPast
+        return PageBookmark(
+            id: id,
+            title: PageBookmarkTitle.normalized(rawTitle, pageIndex: pageIndex),
+            pageIndex: pageIndex,
+            createdAt: createdAt
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case pageIndex
+        case createdAt
+    }
+}
+
 /// One library row. `bookmarkData` is an app-scoped security-scoped bookmark, not a path.
 /// `lastPageIndex` is the zero-based page last shown in the reader. It is stored only in
 /// `library.json` and is never written into the PDF. Nil means this document still opens on page 1.
+/// `pageBookmarks` are named pages for this document only. They are not written into the PDF.
 struct LibraryEntry: Identifiable, Codable, Equatable {
     var id: UUID
     var displayName: String
     var bookmarkData: Data
     var addedAt: Date
     var lastPageIndex: Int?
+    var pageBookmarks: [PageBookmark]
 
-    init(id: UUID, displayName: String, bookmarkData: Data, addedAt: Date, lastPageIndex: Int? = nil) {
+    init(
+        id: UUID,
+        displayName: String,
+        bookmarkData: Data,
+        addedAt: Date,
+        lastPageIndex: Int? = nil,
+        pageBookmarks: [PageBookmark] = []
+    ) {
         self.id = id
         self.displayName = displayName
         self.bookmarkData = bookmarkData
         self.addedAt = addedAt
         self.lastPageIndex = lastPageIndex
+        self.pageBookmarks = pageBookmarks
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -28,6 +91,7 @@ struct LibraryEntry: Identifiable, Codable, Equatable {
         case bookmarkData
         case addedAt
         case lastPageIndex
+        case pageBookmarks
     }
 
     init(from decoder: Decoder) throws {
@@ -42,6 +106,7 @@ struct LibraryEntry: Identifiable, Codable, Equatable {
         } else {
             lastPageIndex = nil
         }
+        pageBookmarks = Self.decodePageBookmarks(from: container)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -51,6 +116,16 @@ struct LibraryEntry: Identifiable, Codable, Equatable {
         try container.encode(bookmarkData, forKey: .bookmarkData)
         try container.encode(addedAt, forKey: .addedAt)
         try container.encodeIfPresent(lastPageIndex, forKey: .lastPageIndex)
+        try container.encode(pageBookmarks, forKey: .pageBookmarks)
+    }
+
+    /// Missing or unreadable bookmark data becomes an empty list. Other library rows still load.
+    private static func decodePageBookmarks(from container: KeyedDecodingContainer<CodingKeys>) -> [PageBookmark] {
+        guard container.contains(.pageBookmarks) else { return [] }
+        guard let decoded = try? container.decode([LossyPageBookmark].self, forKey: .pageBookmarks) else {
+            return []
+        }
+        return decoded.compactMap(\.bookmark)
     }
 }
 
@@ -241,6 +316,56 @@ final class LibraryStore {
     func goToNextPage() {
         guard canGoNext else { return }
         setVisiblePage(pageIndex + 1)
+    }
+
+    /// Named page bookmarks for the open library document, ordered by page.
+    var activePageBookmarks: [PageBookmark] {
+        guard let id = selectedID,
+              let entry = documents.first(where: { $0.id == id }) else { return [] }
+        return entry.pageBookmarks.sorted { lhs, rhs in
+            if lhs.pageIndex != rhs.pageIndex { return lhs.pageIndex < rhs.pageIndex }
+            if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+    }
+
+    /// Saves a page bookmark on `documentID` only. The PDF file is not modified.
+    /// A blank title is stored as the 1-based page number.
+    func addPageBookmark(title: String, onPage index: Int, in documentID: UUID) {
+        guard documentID == selectedID, activePDF != nil, pageCount > 0 else { return }
+        guard let entryIndex = documents.firstIndex(where: { $0.id == documentID }) else { return }
+        let storedPage = Self.restoredPageIndex(stored: index, pageCount: pageCount)
+        let bookmark = PageBookmark(
+            id: UUID(),
+            title: PageBookmarkTitle.normalized(title, pageIndex: storedPage),
+            pageIndex: storedPage,
+            createdAt: Date()
+        )
+        var updated = documents
+        updated[entryIndex].pageBookmarks.append(bookmark)
+        documents = updated
+        print("PDF Reader: added page bookmark document=\(documentID) pageIndex=\(storedPage) count=\(updated[entryIndex].pageBookmarks.count)")
+        save()
+    }
+
+    /// Removes one page bookmark from the open document only. The PDF file is not modified.
+    func deletePageBookmark(_ bookmarkID: UUID) {
+        guard let id = selectedID else { return }
+        guard let entryIndex = documents.firstIndex(where: { $0.id == id }) else { return }
+        guard documents[entryIndex].pageBookmarks.contains(where: { $0.id == bookmarkID }) else { return }
+        var updated = documents
+        updated[entryIndex].pageBookmarks.removeAll { $0.id == bookmarkID }
+        documents = updated
+        print("PDF Reader: deleted page bookmark document=\(id) count=\(updated[entryIndex].pageBookmarks.count)")
+        save()
+    }
+
+    /// Jumps to a page bookmark that belongs to the open document.
+    func showPageBookmark(_ bookmarkID: UUID) {
+        guard let id = selectedID,
+              let entry = documents.first(where: { $0.id == id }),
+              let bookmark = entry.pageBookmarks.first(where: { $0.id == bookmarkID }) else { return }
+        setVisiblePage(bookmark.pageIndex)
     }
 
     /// Records a page the reader is actually showing for `document`.
