@@ -4,6 +4,11 @@ struct ContentView: View {
     @Bindable var library: LibraryStore
     var readAloud: ReadAloudController
     @State private var pendingRemoval: LibraryEntry.ID?
+    @State private var isAddingBookmark = false
+    @State private var bookmarkTitleDraft = ""
+    @State private var bookmarkDraftPageIndex = 0
+    @State private var bookmarkDraftDocumentID: LibraryEntry.ID?
+    @FocusState private var bookmarkTitleFieldFocused: Bool
 
     var body: some View {
         NavigationSplitView {
@@ -11,7 +16,7 @@ struct ContentView: View {
         } detail: {
             reader
         }
-        .frame(minWidth: 760, minHeight: 480)
+        .frame(minWidth: 980, minHeight: 520)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -98,6 +103,9 @@ struct ContentView: View {
         .onChange(of: activeDocumentIdentity, initial: true) { _, _ in
             readAloud.use(document: library.activePDF, title: library.activeTitle)
         }
+        .onChange(of: library.selectedID) { _, _ in
+            isAddingBookmark = false
+        }
     }
 
     private var libraryList: some View {
@@ -148,14 +156,22 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     readAloudBar
                     if pdf.pageCount > 0 {
-                        pageBar(pageCount: pdf.pageCount)
-                        PDFKitView(
-                            document: pdf,
-                            pageIndex: library.pageIndex,
-                            onPageChange: { document, index in
-                                library.noteVisiblePage(index, in: document)
+                        HStack(spacing: 0) {
+                            VStack(spacing: 0) {
+                                pageBar(pageCount: pdf.pageCount)
+                                PDFKitView(
+                                    document: pdf,
+                                    pageIndex: library.pageIndex,
+                                    onPageChange: { document, index in
+                                        library.noteVisiblePage(index, in: document)
+                                    }
+                                )
                             }
-                        )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            Divider()
+                            bookmarkPanel
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ContentUnavailableView(
                             "No Pages",
@@ -263,6 +279,157 @@ struct ContentView: View {
 
     private var activeDocumentIdentity: ObjectIdentifier? {
         library.activePDF.map { ObjectIdentifier($0) }
+    }
+
+    private var bookmarkPanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            bookmarkPanelHeader
+            Divider()
+            if library.activePageBookmarks.isEmpty {
+                bookmarkEmptyState
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(library.activePageBookmarks) { bookmark in
+                            bookmarkRow(bookmark)
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: 240)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(.bar)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var bookmarkPanelHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Bookmarks")
+                .font(.headline)
+            Text("On this Mac only. Not written into the PDF.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                beginAddBookmark()
+            } label: {
+                Label("Add Bookmark", systemImage: "bookmark")
+            }
+            .disabled(library.pageCount < 1 || library.selectedID == nil)
+            .help("Save a named bookmark for this page in the library. The PDF file is not changed.")
+            .popover(isPresented: $isAddingBookmark) {
+                addBookmarkPopover
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var addBookmarkPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Bookmark page \(bookmarkDraftPageIndex + 1)")
+                .font(.headline)
+            TextField("Title", text: $bookmarkTitleDraft)
+                .textFieldStyle(.roundedBorder)
+                .focused($bookmarkTitleFieldFocused)
+                .onSubmit { commitBookmark() }
+            Text("Saved in the library on this Mac. The PDF file is not changed.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    isAddingBookmark = false
+                }
+                Button("Add") {
+                    commitBookmark()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(12)
+        .frame(width: 260)
+        .onAppear {
+            bookmarkTitleFieldFocused = true
+        }
+    }
+
+    private var bookmarkEmptyState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "bookmark")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+            Text("No Bookmarks")
+                .font(.callout.weight(.semibold))
+            Text("Add a bookmark for the current page. It stays in the library on this Mac and is not written into the PDF.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func bookmarkRow(_ bookmark: PageBookmark) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Button {
+                library.showPageBookmark(bookmark.id)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(bookmark.title)
+                        .font(.callout)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text("Page \(bookmark.pageIndex + 1)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help("Jump to this page")
+            .accessibilityLabel("\(bookmark.title), page \(bookmark.pageIndex + 1)")
+            .accessibilityHint("Jump to this page")
+            Button(role: .destructive) {
+                library.deletePageBookmark(bookmark.id)
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .help("Delete this bookmark. The PDF file is not changed.")
+            .accessibilityLabel("Delete \(bookmark.title)")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(bookmark.pageIndex == library.pageIndex ? Color.accentColor.opacity(0.14) : Color.clear)
+        .contextMenu {
+            Button("Go to Page") {
+                library.showPageBookmark(bookmark.id)
+            }
+            Button("Delete Bookmark", role: .destructive) {
+                library.deletePageBookmark(bookmark.id)
+            }
+        }
+    }
+
+    private func beginAddBookmark() {
+        guard let id = library.selectedID, library.pageCount > 0 else { return }
+        bookmarkDraftDocumentID = id
+        bookmarkDraftPageIndex = library.pageIndex
+        bookmarkTitleDraft = "\(library.pageIndex + 1)"
+        isAddingBookmark = true
+    }
+
+    private func commitBookmark() {
+        guard isAddingBookmark, let id = bookmarkDraftDocumentID else { return }
+        isAddingBookmark = false
+        library.addPageBookmark(title: bookmarkTitleDraft, onPage: bookmarkDraftPageIndex, in: id)
     }
 
     private func pageBar(pageCount: Int) -> some View {

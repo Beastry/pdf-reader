@@ -6,7 +6,7 @@ Repository: [Beastry/pdf-reader](https://github.com/Beastry/pdf-reader)
 
 Idea source: [Beastry/ideas#2](https://github.com/Beastry/ideas/issues/2)
 
-This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. Opening a document from the library again returns to the last page you were reading. That page is stored in the library on this Mac and is not written into the PDF. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. It does not annotate, bookmark inside the PDF, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
+This repository is a native **macOS** app written with Swift and SwiftUI. It opens a local PDF, shows the pages, and keeps a library of those documents on this Mac. Opening a document from the library again returns to the last page you were reading. That page is stored in the library on this Mac and is not written into the PDF. When the open PDF has selectable text, **Read Aloud** speaks it with the Mac’s system voice. A library document can also have named page bookmarks. Those bookmarks are stored in the library on this Mac and are not written into the PDF. It does not annotate, merge, split, or edit PDFs, and it does not sync to a cloud or other platforms.
 
 The provisional bundle identifier is `app.beastry.pdfreader`. A license has not been chosen. In-app labels are English for now.
 
@@ -35,11 +35,27 @@ App Sandbox stays on. Two entitlements make user-selected files work across laun
 - `com.apple.security.files.user-selected.read-only` — read files chosen in the open panel.
 - `com.apple.security.files.bookmarks.app-scope` — create and resolve app-scoped security-scoped bookmarks.
 
-Choosing a PDF creates a read-only security-scoped bookmark. The library metadata (display name, bookmark data, the date added, and the last page read) is written to `library.json` inside the sandbox container:
+Choosing a PDF creates a read-only security-scoped bookmark. The library metadata (display name, that security-scoped bookmark, the date added, the last page read, and named page bookmarks) is written to `library.json` inside the sandbox container:
 
 `~/Library/Containers/app.beastry.pdfreader/Data/Library/Application Support/app.beastry.pdfreader/library.json`
 
-The PDF itself is not copied into the app, and its bytes are not modified. The last page is stored only in `library.json`. After a restart, choosing a library row resolves that bookmark and calls `startAccessingSecurityScopedResource()` so the original file can be read again. If the file was moved, the bookmark can still resolve. If it cannot, the app reports the error and the row can be removed. Other library rows are left as they are. If macOS marks a bookmark stale, the app renews it on the next successful open.
+The PDF itself is not copied into the app, and its bytes are not modified. The last page and the named page bookmarks are stored only in `library.json`. After a restart, choosing a library row resolves that security-scoped bookmark and calls `startAccessingSecurityScopedResource()` so the original file can be read again. If the file was moved, the security-scoped bookmark can still resolve. If it cannot, the app reports the error and the row can be removed. Other library rows are left as they are. If macOS marks a security-scoped bookmark stale, the app renews it on the next successful open.
+
+Named page bookmarks are not security-scoped file bookmarks, and they are not the outline stored inside a PDF.
+
+## Page bookmarks
+
+With a library PDF open, **Bookmarks** sits beside the page.
+
+1. Go to a page, then choose **Add Bookmark**. The title starts as that page’s number (page 2 starts as “2”). Type a short title instead if you want, then choose **Add**. A blank title is saved as the page number.
+2. The bookmark appears in the list for this document. Choose it to jump to that page.
+3. Choose **Delete** (the trash button on that bookmark, or **Delete Bookmark** in its menu) to remove it from the list. The PDF file is not changed.
+4. Quit the app and launch it again. Open the same document from the library. The bookmarks are still there and still jump to the same pages.
+5. Each library document has its own bookmarks. Opening a different document shows only that document’s list.
+
+Removing a document from the library removes its page bookmarks with that row. The PDF file is not deleted and is not modified.
+
+App Sandbox stays on. No network entitlement is used. Adding, jumping to, or deleting a page bookmark only updates `library.json`.
 
 ## Read a PDF aloud
 
@@ -63,7 +79,7 @@ No entitlement was added for speech. App Sandbox stays on, including the existin
 
 想法来源：[https://github.com/Beastry/ideas/issues/2](https://github.com/Beastry/ideas/issues/2)
 
-这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。从资料库再次打开一份文档时，会回到上次阅读的那一页。这一页记在这台 Mac 的资料库里，不会写进 PDF 文件。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。没有 PDF 内标注或书签、合并、拆分或编辑，也没有云同步或其他平台版本。
+这是一个原生 macOS 应用（Swift / SwiftUI）。它可以打开本地 PDF、显示页面，并把这些文档记在这台 Mac 上的资料库里。从资料库再次打开一份文档时，会回到上次阅读的那一页。这一页记在这台 Mac 的资料库里，不会写进 PDF 文件。打开的 PDF 如果带有可选中文本，**Read Aloud** 会用 Mac 的系统语音朗读。资料库中的文档还可以有带名称的页码书签。这些书签记在这台 Mac 的资料库里，不会写进 PDF 文件。不会做标注、合并、拆分或编辑，也没有云同步或其他平台版本。
 
 临时 Bundle ID：`app.beastry.pdfreader`。许可证尚未由维护者决定，本仓库没有添加许可证。窗口里的按钮目前是英文。
 
@@ -92,11 +108,27 @@ App Sandbox 保持开启。这两个权限让用户选中的文件在下次启�
 - `com.apple.security.files.user-selected.read-only`：读取在打开面板里选中的文件。
 - `com.apple.security.files.bookmarks.app-scope`：创建并解析 app 范围的安全范围书签。
 
-选择 PDF 时会生成只读的安全范围书签。资料库元数据（显示名、书签数据、加入日期，以及上次阅读的页码）写在沙盒容器内的 `library.json`：
+选择 PDF 时会生成只读的安全范围书签。资料库元数据（显示名、这份安全范围书签、加入日期、上次阅读的页码，以及带名称的页码书签）写在沙盒容器内的 `library.json`：
 
 `~/Library/Containers/app.beastry.pdfreader/Data/Library/Application Support/app.beastry.pdfreader/library.json`
 
-PDF 本身不会被复制进应用，文件字节也不会被修改。上次阅读的页码只写在 `library.json` 里。重启之后，点选资料库中的一行会解析该书签并调用 `startAccessingSecurityScopedResource()`，从而再次读取原来的文件。文件被移动时，书签仍可能解析成功。如果解析失败，应用会提示错误，该行可以移除，其他资料库记录保持不变。如果系统把书签标为过期，下次成功打开时会更新书签。
+PDF 本身不会被复制进应用，文件字节也不会被修改。上次阅读的页码和带名称的页码书签只写在 `library.json` 里。重启之后，点选资料库中的一行会解析这份安全范围书签并调用 `startAccessingSecurityScopedResource()`，从而再次读取原来的文件。文件被移动时，安全范围书签仍可能解析成功。如果解析失败，应用会提示错误，该行可以移除，其他资料库记录保持不变。如果系统把安全范围书签标为过期，下次成功打开时会更新它。
+
+带名称的页码书签不是安全范围文件书签，也不是 PDF 文件内部的大纲。
+
+### 页码书签
+
+资料库中的 PDF 已经打开时，页面旁边有 **Bookmarks**（书签）一栏。
+
+1. 翻到某一页，然后选择 **Add Bookmark**。标题一开始是这一页的页码（第 2 页一开始是 “2”）。可以改成一个短标题，然后选择 **Add**。标题留空时，会保存为页码。
+2. 书签出现在这份文档的列表里。点选即可跳到那一页。
+3. 选择 **Delete**（这条书签上的垃圾桶按钮，或菜单里的 **Delete Bookmark**）即可从列表中去掉它。PDF 文件不会改变。
+4. 退出应用后重新打开，再从资料库打开同一份文档。书签还在，并且仍然跳到原来的页。
+5. 每份资料库文档有自己的书签。打开另一份文档时，只显示那一份的列表。
+
+从资料库移除一份文档时，这一行上的页码书签会一起去掉。PDF 文件不会被删除，也不会被修改。
+
+App Sandbox 保持开启。不使用网络权限。添加、跳转到或删除页码书签只更新 `library.json`。
 
 ### 朗读已打开的 PDF
 
